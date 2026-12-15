@@ -8,27 +8,27 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Owns the replay session that is currently playing, if any, and its screen.
+ * Owns the replay session that is currently playing, if any.
  *
- * <p>Starting a replay is deferred to the next end of a client tick. This keeps the session out
- * of packet handlers and command execution, where opening a screen could be overridden right away.
+ * <p>{@link #play} opens a {@link ReplayScreen}, which runs the intro animation, starts the
+ * session at the right moment through {@link #startSession}, and stops it again for the outro.
+ * Opening the screen is deferred to the next end of a client tick, so it is never done from inside
+ * a packet handler or a command, where another screen change could override it right away.
  */
 public final class ReplayController {
 	private ReplaySession session;
 	private Replay pendingReplay;
 	private Screen pendingReturnScreen;
-	private CameraMode pendingCamera;
 
 	/**
 	 * Requests playback of a replay.
 	 *
-	 * @param returnScreen screen to show once the replay is closed (for example the death screen),
-	 *                     may be {@code null}
+	 * @param returnScreen screen to show once the replay is over (usually the death screen), may be
+	 *                     {@code null}
 	 */
-	public void play(Replay replay, Screen returnScreen, CameraMode cameraMode) {
+	public void play(Replay replay, Screen returnScreen) {
 		pendingReplay = replay;
 		pendingReturnScreen = returnScreen;
-		pendingCamera = cameraMode;
 	}
 
 	/** Called at the end of every client tick. */
@@ -38,31 +38,30 @@ public final class ReplayController {
 			Screen returnScreen = pendingReturnScreen;
 			pendingReplay = null;
 			pendingReturnScreen = null;
-			startNow(client, replay, returnScreen, pendingCamera);
+			stop();
+			client.setScreen(new ReplayScreen(this, replay, returnScreen));
 		}
 		if (session != null) {
 			session.tick();
 			if (!session.isRunning()) {
-				// The world was left or the player entity disappeared; close the replay screen too.
+				// The world was left or the player entity disappeared; the screen notices this too.
 				session = null;
-				if (client.screen instanceof ReplayScreen) {
-					client.setScreen(null);
-				}
 			}
 		}
 	}
 
-	private void startNow(Minecraft client, Replay replay, Screen returnScreen, CameraMode cameraMode) {
+	/**
+	 * Starts showing the replay in the world: ghosts appear and the camera switches.
+	 *
+	 * @return the session, or {@code null} if the replay can not be shown here
+	 */
+	public ReplaySession startSession(Minecraft client, Replay replay, CameraMode cameraMode) {
 		stop();
-		ReplaySession started = ReplaySession.start(client, replay, cameraMode);
-		if (started == null) {
-			if (client.player != null) {
-				client.player.displayClientMessage(Component.translatable("replayed.message.wrong_dimension"), false);
-			}
-			return;
+		session = ReplaySession.start(client, replay, cameraMode);
+		if (session == null && client.player != null) {
+			client.player.displayClientMessage(Component.translatable("replayed.message.wrong_dimension"), false);
 		}
-		session = started;
-		client.setScreen(new ReplayScreen(this, started, returnScreen));
+		return session;
 	}
 
 	/** Stops the current replay, if any. Ghosts are removed and the camera returns to the player. */
@@ -73,8 +72,11 @@ public final class ReplayController {
 		}
 	}
 
-	/** Stops the given session if it is the current one; used by screens that own a session. */
+	/** Stops the given session; used by the screen that owns it. */
 	public void stop(ReplaySession owned) {
+		if (owned == null) {
+			return;
+		}
 		if (session == owned) {
 			stop();
 		} else {

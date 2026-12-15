@@ -46,7 +46,7 @@ public final class ReplayRecorder {
 	private final StringPool strings = new StringPool();
 	private final Map<Integer, TrackedEntity> entities = new HashMap<>();
 	private final Consumer<Replay> listener;
-	private final int postDeathTicks;
+	private int postDeathTicks;
 
 	private FrameRingBuffer buffer;
 	private State state = State.RECORDING;
@@ -76,8 +76,15 @@ public final class ReplayRecorder {
 		return Math.max(1, bufferSeconds) * ReplayedCore.TICKS_PER_SECOND + postDeathTicks;
 	}
 
-	/** Changes the buffer length. Already recorded frames are discarded. */
-	public void setBufferSeconds(int bufferSeconds) {
+	/**
+	 * Changes the buffer length and the post-death recording time. Already recorded frames are
+	 * discarded. A death that is currently being recorded is finished first, so it is not lost.
+	 */
+	public void configure(int bufferSeconds, int postDeathTicks) {
+		if (state == State.AFTER_DEATH) {
+			finishDeath();
+		}
+		this.postDeathTicks = Math.max(0, postDeathTicks);
 		int capacity = capacityFor(bufferSeconds);
 		if (capacity != buffer.capacity()) {
 			buffer = new FrameRingBuffer(capacity);

@@ -5,8 +5,13 @@ seconds of gameplay. Every time you die, you can watch a replay of those seconds
 mobs, other players, lava, fire, drowning, fall damage, the void, explosions, starvation,
 suffocation, `/kill`, projectiles and everything else.
 
-> Status: early development (v0.1). Milestones 1 and 2 (recording, death detection, playback with
-> a chase camera) are done. See the [roadmap](#roadmap).
+> Status: early development (v0.1). Recording, death detection, playback with a chase camera,
+> intro/outro animations, death screen integration and the settings screen are done.
+> See the [roadmap](#roadmap).
+
+| Rewind intro | Replay at the moment of death | Settings |
+|---|---|---|
+| ![Rewind intro](docs/screenshots/rewind-intro.png) | ![Replay](docs/screenshots/replay.png) | ![Settings](docs/screenshots/settings.png) |
 
 ## Features
 
@@ -20,8 +25,17 @@ suffocation, `/kill`, projectiles and everything else.
   entities: players with their real skins and armor, mobs with their variants, projectiles and items.
   Nothing is ever spawned on the server.
 - **Detached camera**: the replay is watched through a client-side camera entity; the player never moves.
-- **Death message** on screen during the replay, plus a timeline with a death marker.
-- **Never blocks respawning**: closing the replay always returns to the vanilla respawn screen.
+- **Clean overlay**: optional cinematic bars, the vanilla death message and a small time display
+  in the bottom right corner. Nothing else.
+- **Animations**: an intro between the death and the replay (Rewind, Fade, Flash, Blink or none)
+  and an outro that leads to the vanilla respawn screen (Fade, Flash, Blink or none), each with an
+  adjustable length.
+- **Death screen integration**: the replay starts automatically after death (`Automatic`), or the
+  respawn screen offers a "Rewatch Death" button (`Button`), or neither (`Off`). Esc skips to the
+  outro, a second Esc leaves at once.
+- **Never blocks respawning**: the replay always ends on the vanilla respawn screen.
+- **Settings screen** with all options, available through [Mod Menu](https://modrinth.com/mod/modmenu)
+  or `/replayed config`. Stored in `config/replayed.json`.
 - **Client only**: works in singleplayer and on any server, no server-side mod needed.
 
 ### Commands
@@ -30,6 +44,7 @@ suffocation, `/kill`, projectiles and everything else.
 |--------------------|-----------------------------------------------------|
 | `/replayed play`   | Watch the replay of your most recent death again    |
 | `/replayed stop`   | Stop the replay that is playing                     |
+| `/replayed config` | Open the settings                                   |
 | `/replayed buffer` | Debug information about the recording buffer        |
 
 ## Requirements
@@ -37,6 +52,7 @@ suffocation, `/kill`, projectiles and everything else.
 - Minecraft 1.21.11
 - [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer
 - [Fabric API](https://modrinth.com/mod/fabric-api)
+- Optional: [Mod Menu](https://modrinth.com/mod/modmenu) for the settings button
 
 ## Roadmap
 
@@ -44,9 +60,9 @@ suffocation, `/kill`, projectiles and everything else.
 2. ~~Death detection for all causes, playback with ghost entities, chase camera~~
 3. All camera modes (first person, chase, killer, orbit) and playback controls
    (pause, speed, restart, scrubbing)
-4. Death screen integration (`AUTO` / `BUTTON` / `OFF`)
+4. ~~Death screen integration (`AUTO` / `BUTTON` / `OFF`)~~, intro and outro animations
 5. Saving replays to disk and a replay browser
-6. JSON config and Mod Menu integration, polish
+6. ~~JSON config and Mod Menu integration~~, polish
 
 Later: NeoForge and Forge ports and more Minecraft versions (1.20.x, other 1.21.x, 26.x).
 
@@ -79,7 +95,9 @@ com.fernsehheft.replayed
     ├── record            copies the client world into frames
     ├── death             death and damage tracking
     ├── playback          ghost entities, replay session, camera entity
-    ├── screen            replay overlay
+    ├── screen            replay overlay, transitions, settings screen
+    ├── config            JSON config file
+    ├── compat            Mod Menu integration
     ├── command           /replayed
     └── mixin             packet hooks, rendering and skin hooks
 ```

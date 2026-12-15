@@ -6,6 +6,7 @@ import com.fernsehheft.replayed.core.config.ReplayedConfig;
 import com.fernsehheft.replayed.core.record.ReplayRecorder;
 import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.command.ReplayedCommands;
+import com.fernsehheft.replayed.platform.fabric.config.ConfigStore;
 import com.fernsehheft.replayed.platform.fabric.death.DeathTracker;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplayController;
 import com.fernsehheft.replayed.platform.fabric.record.FrameCapture;
@@ -34,6 +35,7 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 
 	private static ReplayedFabricClient instance;
 
+	private final ConfigStore configStore = new ConfigStore();
 	private ReplayedConfig config;
 	private ReplayRecorder recorder;
 	private FrameCapture capture;
@@ -47,7 +49,7 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		instance = this;
-		config = new ReplayedConfig().sanitize();
+		config = configStore.load();
 		recorder = new ReplayRecorder(config.bufferSeconds, config.postDeathTicks, this::onReplayReady);
 		capture = new FrameCapture(recorder);
 		deathTracker = new DeathTracker(recorder);
@@ -84,7 +86,26 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 		// Only play automatically while the death screen is up: with immediate respawn enabled, the
 		// player is already back in the game and the replay stays available via /replayed play.
 		if (config.replayMode == ReplayMode.AUTO && client.screen instanceof DeathScreen deathScreen) {
-			controller.play(replay, deathScreen, config.defaultCamera);
+			controller.play(replay, deathScreen);
+		}
+	}
+
+	/**
+	 * The replay of the death the player has not respawned from yet, or {@code null} if it is not
+	 * ready (still recording the moment after death) or the player is alive.
+	 */
+	public Replay replayForCurrentDeath() {
+		return recorder.state() == ReplayRecorder.State.WAITING_FOR_RESPAWN ? recorder.lastReplay() : null;
+	}
+
+	/** Replaces the active settings, saves them and applies them to the recorder. */
+	public void applyConfig(ReplayedConfig newConfig) {
+		boolean recordingChanged = newConfig.bufferSeconds != config.bufferSeconds
+				|| newConfig.postDeathTicks != config.postDeathTicks;
+		config = newConfig;
+		configStore.save(config);
+		if (recordingChanged) {
+			recorder.configure(config.bufferSeconds, config.postDeathTicks);
 		}
 	}
 

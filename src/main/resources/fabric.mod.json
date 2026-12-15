@@ -17,6 +17,9 @@
 	"entrypoints": {
 		"client": [
 			"com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient"
+		],
+		"modmenu": [
+			"com.fernsehheft.replayed.platform.fabric.compat.ModMenuIntegration"
 		]
 	},
 	"mixins": [
@@ -27,5 +30,8 @@
 		"minecraft": "~1.21.11",
 		"java": ">=21",
 		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
 	}
 }

@@ -73,6 +73,8 @@ public final class ReplaySession {
 	private final CameraType previousCameraType;
 	private final boolean previousHideGui;
 	private boolean running;
+	/** Set by {@link #scrubTo}; the following tick must not overwrite the interpolation start. */
+	private boolean scrubbed;
 
 	private ReplaySession(Minecraft client, ClientLevel level, Replay replay, CameraMode cameraMode) {
 		this.client = client;
@@ -126,6 +128,11 @@ public final class ReplaySession {
 			stop();
 			return;
 		}
+		if (scrubbed) {
+			// Someone else positioned the replay this tick (animated scrubbing).
+			scrubbed = false;
+			return;
+		}
 		double before = timeline.position();
 		timeline.tick();
 		applyFrame(false, timeline.position() != before);
@@ -136,6 +143,16 @@ public final class ReplaySession {
 		timeline.seek(framePosition);
 		resetAnimationState();
 		applyFrame(true, false);
+	}
+
+	/**
+	 * Moves to a frame position with interpolation from the current state, for animated scrubbing
+	 * (for example the rewind intro).
+	 */
+	public void scrubTo(double framePosition) {
+		timeline.seek(framePosition);
+		applyFrame(false, false);
+		scrubbed = true;
 	}
 
 	public void restart() {

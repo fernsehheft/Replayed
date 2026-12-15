@@ -8,6 +8,7 @@
 		"ClientLevelMixin",
 		"ClientPacketListenerMixin",
 		"DeathScreenAccessor",
+		"DeathScreenMixin",
 		"EntityInvoker",
 		"EntityRenderDispatcherMixin",
 		"LivingEntityAccessor",

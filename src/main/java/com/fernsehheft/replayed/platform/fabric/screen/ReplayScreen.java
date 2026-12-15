@@ -1,78 +1,186 @@
 package com.fernsehheft.replayed.platform.fabric.screen;
 
 import com.fernsehheft.replayed.core.ReplayedCore;
+import com.fernsehheft.replayed.core.config.ReplayedConfig;
+import com.fernsehheft.replayed.core.config.TransitionStyle;
 import com.fernsehheft.replayed.core.playback.PlaybackTimeline;
+import com.fernsehheft.replayed.core.playback.ReplaySequence;
+import com.fernsehheft.replayed.core.playback.ReplaySequence.Phase;
+import com.fernsehheft.replayed.core.replay.Replay;
+import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
+import com.fernsehheft.replayed.platform.fabric.mixin.DeathScreenAccessor;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplayController;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplaySession;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
 
 /**
- * Overlay shown while a replay plays. It keeps the world visible (no background blur), shows the
- * death message and the playback position, and blocks normal game input while open.
+ * Runs the whole sequence after a death: intro animation, the replay itself, outro animation, and
+ * finally the screen it was opened from (usually the vanilla death screen).
  *
- * <p>Closing the screen always stops the replay and returns to the screen it was opened from,
- * usually the death screen, so respawning is never blocked.
+ * <p>The overlay is deliberately minimal: optional letterbox bars, the death message and a small
+ * time display in the bottom right corner. Escape skips to the outro, a second press leaves at once.
+ * Whatever happens, the screen ends by returning to the respawn screen, so respawning is never
+ * blocked.
  */
 public class ReplayScreen extends Screen {
-	/** How long the final frame stays visible before the screen closes itself. */
-	private static final int END_HOLD_TICKS = 40;
-
-	private static final int WHITE = 0xFFFFFFFF;
-	private static final int GRAY = 0xFFAAAAAA;
-	private static final int DEATH_RED = 0xFFFF5555;
-	private static final int BAR_BACKGROUND = 0x80000000;
-	private static final int BAR_FILL = 0xFFE04040;
+	private static final int TEXT = 0xFFFFFFFF;
+	private static final int MUTED = 0xFFB0B0B0;
+	private static final int DEATH_RED = 0xFFFF6A6A;
+	/** The skip hint fades out after this many ticks. */
+	private static final int HINT_TICKS = 60;
 
 	private final ReplayController controller;
-	private final ReplaySession session;
+	private final Replay replay;
 	private final Screen returnScreen;
-	private int ticksAtEnd;
+	private final ReplayedConfig config;
+	private final ReplaySequence sequence;
 
-	public ReplayScreen(ReplayController controller, ReplaySession session, Screen returnScreen) {
+	private ReplaySession session;
+	private boolean finished;
+	/** Set when the replay can not be shown here; the screen closes on its next tick. */
+	private boolean failed;
+	private boolean underlayInitialized;
+	private int age;
+
+	public ReplayScreen(ReplayController controller, Replay replay, Screen returnScreen) {
 		super(Component.translatable("replayed.screen.title"));
 		this.controller = controller;
-		this.session = session;
+		this.replay = replay;
 		this.returnScreen = returnScreen;
+		this.config = ReplayedFabricClient.get().config();
+		this.sequence = new ReplaySequence(config.introAnimation, config.introTicks, config.outroAnimation, config.outroTicks);
+	}
+
+	@Override
+	protected void init() {
+		underlayInitialized = false;
+		// The sequence may start directly with the replay visible (no intro or rewind intro).
+		// Passing the current phase means "no phase change", so a resize never restarts anything.
+		syncSessionWithPhase(sequence.phase());
 	}
 
 	@Override
 	public void tick() {
-		if (session.timeline().isFinished()) {
-			if (++ticksAtEnd >= END_HOLD_TICKS) {
-				onClose();
+		if (finished) {
+			return;
+		}
+		age++;
+		if (failed || session != null && !session.isRunning()) {
+			// The world changed under us (disconnect, dimension change); bail out cleanly.
+			finish();
+			return;
+		}
+		Phase before = sequence.phase();
+		boolean playbackFinished = session != null && session.timeline().isFinished();
+		sequence.tick(playbackFinished);
+		syncSessionWithPhase(before);
+		if (!finished && sequence.phase() == Phase.DONE) {
+			finish();
+		}
+	}
+
+	/** Starts, drives and stops the session according to the current phase. */
+	private void syncSessionWithPhase(Phase before) {
+		Phase phase = sequence.phase();
+		if (sequence.showsReplay() && session == null && !finished) {
+			session = controller.startSession(minecraft, replay, config.defaultCamera);
+			if (session == null) {
+				failed = true;
+				return;
 			}
-		} else {
-			ticksAtEnd = 0;
+			if (sequence.intro() == TransitionStyle.REWIND) {
+				session.timeline().setPaused(true);
+				session.seek(session.timeline().lastFrame());
+			}
+		}
+		if (session == null) {
+			return;
+		}
+		if (phase == Phase.INTRO_REVEAL && sequence.intro() == TransitionStyle.REWIND) {
+			// Run time backwards from the death to the start, accelerating and then easing out.
+			float t = ReplaySequence.smoothstep(sequence.progress(1.0F));
+			session.scrubTo(session.timeline().lastFrame() * (1.0 - t));
+		}
+		if (before.ordinal() < Phase.PLAYING.ordinal() && phase.ordinal() >= Phase.PLAYING.ordinal()
+				&& sequence.intro() == TransitionStyle.REWIND) {
+			session.seek(0);
+			session.timeline().setPaused(false);
+		}
+		if (!sequence.showsReplay() && phase.ordinal() > Phase.OUTRO_COVER.ordinal()) {
+			controller.stop(session);
+			session = null;
 		}
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
-		int centerX = width / 2;
+	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		float partial = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		Phase phase = sequence.phase();
 
-		graphics.drawCenteredString(font, title, centerX, 12, GRAY);
-		graphics.drawCenteredString(font, Component.literal(session.replay().death().message()), centerX, 26, DEATH_RED);
+		if (!sequence.showsReplay()) {
+			renderUnderlay(graphics, mouseX, mouseY, delta);
+		} else {
+			renderOverlay(graphics, phase, partial);
+		}
 
-		PlaybackTimeline timeline = session.timeline();
-		int barWidth = Math.min(300, width - 40);
-		int barLeft = centerX - barWidth / 2;
-		int barTop = height - 30;
-		graphics.fill(barLeft, barTop, barLeft + barWidth, barTop + 4, BAR_BACKGROUND);
-		graphics.fill(barLeft, barTop, barLeft + (int) Math.round(barWidth * timeline.progress()), barTop + 4, BAR_FILL);
+		graphics.nextStratum();
+		TransitionRenderer.drawCover(graphics, sequence.activeStyle(), sequence.cover(partial), width, height);
+	}
 
-		double deathProgress = timeline.lastFrame() == 0 ? 1.0 : (double) session.replay().deathFrame() / timeline.lastFrame();
-		int deathX = barLeft + (int) Math.round(barWidth * deathProgress);
-		graphics.fill(deathX - 1, barTop - 2, deathX + 1, barTop + 6, WHITE);
+	/** Shows the screen we came from (or will return to) behind the transition. */
+	private void renderUnderlay(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		if (returnScreen == null) {
+			return;
+		}
+		if (!underlayInitialized) {
+			returnScreen.init(width, height);
+			underlayInitialized = true;
+		}
+		returnScreen.renderWithTooltipAndSubtitles(graphics, -1, -1, delta);
+	}
 
-		String time = formatSeconds(timeline.position() / ReplayedCore.TICKS_PER_SECOND) + " / " + formatSeconds((double) timeline.lastFrame() / ReplayedCore.TICKS_PER_SECOND)
-				+ "   " + formatSpeed(timeline.speed());
-		graphics.drawCenteredString(font, Component.literal(time), centerX, barTop + 9, WHITE);
-		graphics.drawString(font, Component.translatable("replayed.screen.close_hint"), 6, height - 12, GRAY);
+	private void renderOverlay(GuiGraphics graphics, Phase phase, float partial) {
+		int barHeight = config.cinematicBars ? Math.max(16, height / 10) : 0;
+		if (config.cinematicBars) {
+			float bars = switch (phase) {
+				case INTRO_REVEAL -> sequence.intro() == TransitionStyle.REWIND ? 1.0F : ReplaySequence.smoothstep(sequence.progress(partial));
+				case OUTRO_COVER -> 1.0F;
+				default -> 1.0F;
+			};
+			TransitionRenderer.drawBars(graphics, bars, barHeight, width, height);
+		}
+
+		if (phase == Phase.INTRO_REVEAL && sequence.intro() == TransitionStyle.REWIND) {
+			float progress = sequence.progress(partial);
+			float strength = progress < 0.8F ? 1.0F : 1.0F - (progress - 0.8F) / 0.2F;
+			TransitionRenderer.drawRewind(graphics, font, strength, age + partial, width, height);
+		}
+
+		int topTextY = config.cinematicBars ? (barHeight - font.lineHeight) / 2 + 1 : 10;
+		if (config.showDeathMessage) {
+			graphics.drawCenteredString(font, Component.literal(replay.death().message()), width / 2, topTextY, DEATH_RED);
+		}
+
+		int bottomTextY = config.cinematicBars ? height - barHeight + (barHeight - font.lineHeight) / 2 + 1 : height - font.lineHeight - 6;
+		if (config.showTime && session != null) {
+			PlaybackTimeline timeline = session.timeline();
+			String time = formatSeconds(timeline.position() / ReplayedCore.TICKS_PER_SECOND)
+					+ " / " + formatSeconds((double) timeline.lastFrame() / ReplayedCore.TICKS_PER_SECOND);
+			graphics.drawString(font, time, width - font.width(time) - 8, bottomTextY, MUTED, false);
+		}
+		if (age < HINT_TICKS + 20) {
+			float alpha = age < HINT_TICKS ? 1.0F : 1.0F - (age - HINT_TICKS + partial) / 20.0F;
+			if (alpha > 0.05F) {
+				graphics.drawString(font, Component.translatable("replayed.screen.skip_hint"), 8, bottomTextY,
+						TransitionRenderer.argb(alpha, MUTED), false);
+			}
+		}
 	}
 
 	/** Keep the world fully visible: no blur and no dark gradient behind the overlay. */
@@ -81,28 +189,58 @@ public class ReplayScreen extends Screen {
 	}
 
 	@Override
-	public boolean isPauseScreen() {
-		return false;
+	public boolean keyPressed(KeyEvent event) {
+		if (event.isEscape()) {
+			skip();
+			return true;
+		}
+		return super.keyPressed(event);
+	}
+
+	/** First press continues with the outro, a second press (or one outside the replay) leaves at once. */
+	private void skip() {
+		if (sequence.showsReplay() && sequence.phase().ordinal() < Phase.OUTRO_COVER.ordinal()) {
+			sequence.skipToOutro();
+			syncSessionWithPhase(Phase.PLAYING);
+		} else {
+			finish();
+		}
 	}
 
 	@Override
 	public void onClose() {
-		controller.stop(session);
-		minecraft.setScreen(returnScreen);
+		finish();
+	}
+
+	@Override
+	public boolean isPauseScreen() {
+		return false;
 	}
 
 	/** Called whenever this screen is replaced, including by other mods or disconnects. */
 	@Override
 	public void removed() {
 		controller.stop(session);
+		session = null;
+	}
+
+	private void finish() {
+		if (finished) {
+			return;
+		}
+		finished = true;
+		sequence.finish();
+		controller.stop(session);
+		session = null;
+		minecraft.setScreen(returnScreen);
+		if (returnScreen instanceof DeathScreen deathScreen) {
+			// The player has already seen the death screen; enable its buttons right away.
+			((DeathScreenAccessor) deathScreen).replayed$setDelayTicker(19);
+		}
 	}
 
 	private static String formatSeconds(double seconds) {
 		int total = (int) Math.floor(seconds);
 		return String.format(Locale.ROOT, "%d:%02d", total / 60, total % 60);
-	}
-
-	private static String formatSpeed(float speed) {
-		return (speed == Math.floor(speed) ? String.valueOf((int) speed) : String.valueOf(speed)) + "x";
 	}
 }
