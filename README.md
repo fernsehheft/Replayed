@@ -37,16 +37,24 @@ suffocation, `/kill`, projectiles and everything else.
 - **Animations**: an intro between the death and the replay (Rewind, Fade, Flash, Blink or none)
   and an outro that leads to the vanilla respawn screen (Fade, Flash, Blink or none), each with an
   adjustable length.
-- **Death screen integration**: the replay starts automatically after death (`Automatic`), or the
-  respawn screen offers a "Rewatch Death" button (`Button`), or neither (`Off`). Esc skips to the
-  outro, a second Esc leaves at once.
+- **Death screen integration**: the replay starts automatically after death (`Automatic`): you see
+  your death live, the replay follows right away, and the vanilla respawn screen only comes after
+  it. Or the respawn screen offers a "Rewatch Death" button (`Button`), or neither (`Off`). Esc
+  skips to the outro, a second Esc leaves at once.
 - **Never blocks respawning**: the replay always ends on the vanilla respawn screen.
 - **Saving**: a Save button (or `K`) during the replay, or automatic saving of every death.
   Replays are stored as small gzip files in `.minecraft/replayed/`, named after date, world and
   cause of death, with a format version in the header for future compatibility.
 - **Replay browser**: lists saved replays with their death message, world, length and date;
-  play, rename and delete them or open the folder. Saved replays are shown in the world you are
-  in, at the recorded coordinates; the browser tells you when the surroundings will not match.
+  play, rename and delete them or open the folder. Open it from the title screen (button left of
+  "Singleplayer"), the settings, `/replayed browser` or a key you can bind.
+- **Watch from the main menu**: every replay stores the blocks around the death. From the main
+  menu, a replay opens in a temporary world with those surroundings rebuilt; afterwards the world
+  is deleted again and never shows up in your world list. In a world, saved replays play right
+  where they were recorded.
+- **Works with servers that move you after death**: if the server respawns or teleports you
+  away, the replay is saved instead of being shown in an empty, unloaded area, and you can watch
+  it from the main menu.
 - **Robust**: errors inside the mod are logged and end the replay cleanly instead of crashing the
   game or disconnecting you; very crowded scenes (mob farms, item piles) are limited to the 256
   nearest entities per tick, plus whatever hurt you.
@@ -60,10 +68,10 @@ All keys can be changed in Options > Controls > Key Binds under "Replayed".
 
 | Key          | Action                         |
 |--------------|--------------------------------|
-| `P`          | Pause / resume                 |
+| `Space`      | Pause / resume                 |
+| `←` / `→`    | Slower / faster                |
+| `J` / `L`    | One second back / forward      |
 | `R`          | Restart                        |
-| `←` / `→`    | One second back / forward      |
-| `↓` / `↑`    | Slower / faster                |
 | `C`          | Next camera                    |
 | `K`          | Save the replay                |
 | `Esc`        | Skip to the outro, again to leave |
@@ -103,8 +111,10 @@ Later: NeoForge and Forge ports and more Minecraft versions (1.20.x, other 1.21.
   last seconds (an explosion crater, placed or broken blocks) already look changed in the replay.
 - Static entities such as paintings, item frames, boats and minecarts are not recorded; they stay
   visible as part of the live world. Falling blocks are not recorded either.
-- Saved replays are played at their recorded coordinates in the world you are in. Watch them where
-  they were recorded to see the right surroundings.
+- In a world, saved replays play at their recorded coordinates and only where that place is
+  loaded. From the main menu they play with their recorded surroundings, which cover up to
+  64 × 64 × 64 blocks around the death and do not include block contents such as chest items or
+  sign text.
 - With the `doImmediateRespawn` game rule there is no death screen, so the replay does not start by
   itself; use `/replayed play` or the replay browser.
 
@@ -140,6 +150,7 @@ com.fernsehheft.replayed
     ├── playback          ghost entities, replay session, camera entity
     ├── screen            replay overlay, transitions, settings, replay browser
     ├── storage           background saving
+    ├── theater           temporary world for watching replays from the main menu
     ├── config            JSON config file
     ├── compat            Mod Menu integration
     ├── input             rebindable replay keys

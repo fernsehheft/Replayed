@@ -21,6 +21,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
@@ -102,21 +103,59 @@ public final class ReplaySession {
 	 * a different dimension while {@code anyDimension} is false)
 	 */
 	public static ReplaySession start(Minecraft client, Replay replay, CameraMode cameraMode, boolean anyDimension) {
+		if (check(client, replay, anyDimension) != Problem.NONE) {
+			return null;
+		}
 		ClientLevel level = client.level;
-		if (level == null || client.player == null) {
-			return null;
-		}
-		// A fresh death is always shown where it happened. Saved replays may be watched anywhere; the
-		// browser warns that the surroundings will not match.
-		if (!anyDimension && !level.dimension().identifier().toString().equals(replay.death().dimension())) {
-			return null;
-		}
 		ReplaySession session = new ReplaySession(client, level, replay, cameraMode);
 		if (session.camera == null) {
 			return null;
 		}
 		session.begin();
 		return session;
+	}
+
+	/** Why a replay can not be shown in the current world. */
+	public enum Problem {
+		NONE,
+		/** Not in a world. */
+		NO_WORLD,
+		/** A fresh death must be shown in the dimension it happened in. */
+		OTHER_DIMENSION,
+		/**
+		 * The place of the death is not loaded on this client, for example because the server
+		 * teleported the player away right after dying. A replay there would show only empty sky.
+		 */
+		NOT_LOADED
+	}
+
+	/**
+	 * Checks whether a replay can be shown in the current world.
+	 *
+	 * @param anyDimension saved replays may be watched in any dimension
+	 */
+	public static Problem check(Minecraft client, Replay replay, boolean anyDimension) {
+		ClientLevel level = client.level;
+		if (level == null || client.player == null) {
+			return Problem.NO_WORLD;
+		}
+		if (!anyDimension && !level.dimension().identifier().toString().equals(replay.death().dimension())) {
+			return Problem.OTHER_DIMENSION;
+		}
+		if (!isSceneLoaded(level, replay)) {
+			return Problem.NOT_LOADED;
+		}
+		return Problem.NONE;
+	}
+
+	/** Whether the chunk the player died in is loaded on this client. */
+	public static boolean isSceneLoaded(ClientLevel level, Replay replay) {
+		return level.hasChunkAt(BlockPos.containing(replay.death().x(), replay.death().y(), replay.death().z()));
+	}
+
+	/** Whether the scene is still loaded; servers may move the player away while the replay plays. */
+	public boolean isSceneLoaded() {
+		return client.level == level && isSceneLoaded(level, replay);
 	}
 
 	private void begin() {

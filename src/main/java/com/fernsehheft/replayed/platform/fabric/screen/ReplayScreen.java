@@ -45,6 +45,7 @@ public class ReplayScreen extends Screen {
 	private final ReplayedConfig config;
 	private final ReplaySequence sequence;
 	private final boolean anyDimension;
+	private final boolean introOverReturnScreen;
 
 	private ReplaySession session;
 	private ReplayControls controls;
@@ -56,9 +57,11 @@ public class ReplayScreen extends Screen {
 	private boolean underlayInitialized;
 	private int age;
 
-	public ReplayScreen(ReplayController controller, Replay replay, Screen returnScreen, boolean anyDimension) {
+	public ReplayScreen(ReplayController controller, Replay replay, Screen returnScreen, boolean anyDimension,
+			boolean introOverReturnScreen) {
 		super(Component.translatable("replayed.screen.title"));
 		this.anyDimension = anyDimension;
+		this.introOverReturnScreen = introOverReturnScreen;
 		this.controller = controller;
 		this.replay = replay;
 		this.returnScreen = returnScreen;
@@ -81,6 +84,12 @@ public class ReplayScreen extends Screen {
 			return;
 		}
 		age++;
+		if (session != null && session.isRunning() && !session.isSceneLoaded()) {
+			// The server moved the player away mid-replay: keep the replay instead of showing emptiness.
+			controller.sceneUnavailable(replay);
+			finish();
+			return;
+		}
 		if (failed || session != null && !session.isRunning()) {
 			// The world changed under us (disconnect, dimension change); bail out cleanly.
 			finish();
@@ -164,7 +173,9 @@ public class ReplayScreen extends Screen {
 
 	/** Shows the screen we came from (or will return to) behind the transition. */
 	private void renderUnderlay(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		if (returnScreen == null) {
+		// Right after a death the intro plays over the live view; the death screen only comes at the end.
+		boolean intro = sequence.phase().ordinal() < Phase.PLAYING.ordinal();
+		if (returnScreen == null || intro && !introOverReturnScreen) {
 			return;
 		}
 		if (!underlayInitialized) {

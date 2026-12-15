@@ -18,7 +18,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Set;
@@ -34,9 +36,16 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 	private static final int DEATH_TIMEOUT_TICKS = 20 * 30;
 
 	private int nextX;
+	/** Set whenever a vanilla death screen is drawn; used to check that the replay comes first. */
+	private static volatile boolean deathScreenRendered;
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+			if (screen instanceof DeathScreen) {
+				ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, delta) -> deathScreenRendered = true);
+			}
+		});
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getClientWorld().waitForChunksRender();
 			TestServerContext server = singleplayer.getServer();
@@ -74,7 +83,50 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 			buttonModeShowsRewatchButton(context, server);
 			autoSaveAndBrowser(context, server);
 			crowdedScene(context, server);
+			serverMovesPlayerAway(context, server);
 		}
+		watchFromMainMenu(context);
+	}
+
+	/** From the title screen, a saved replay opens in a temporary world with its surroundings. */
+	private void watchFromMainMenu(ClientGameTestContext context) {
+		context.waitForScreen(TitleScreen.class);
+		context.waitTicks(5);
+		context.takeScreenshot("title-screen");
+		context.clickScreenButton("replayed.browser.title");
+		context.waitForScreen(ReplayBrowserScreen.class);
+		context.runOnClient(client -> ((ReplayBrowserScreen) client.screen).select(0));
+		context.waitTicks(2);
+		context.takeScreenshot("browser-main-menu");
+		context.clickScreenButton("replayed.browser.play");
+		context.waitFor(client -> client.screen instanceof ReplayScreen, 20 * 90);
+		context.waitTicks(60);
+		context.takeScreenshot("theater");
+		context.runOnClient(client -> {
+			if (!ReplayedFabricClient.get().controller().isPlaying() || client.getSingleplayerServer() == null) {
+				throw new AssertionError("replay is not playing in the theater");
+			}
+			var replay = ReplayedFabricClient.get().controller().session().replay();
+			if (replay.world() == null) {
+				throw new AssertionError("saved replay has no world snapshot");
+			}
+			// The recorded ground must have been rebuilt below the death position.
+			var below = net.minecraft.core.BlockPos.containing(replay.death().x(), replay.death().y() - 1, replay.death().z());
+			if (client.level.getBlockState(below).isAir()) {
+				throw new AssertionError("theater has no ground at the death position");
+			}
+		});
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitFor(client -> client.screen instanceof ReplayBrowserScreen && client.level == null, 20 * 30);
+		java.nio.file.Path theaterWorld = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir()
+				.resolve("replayed").resolve("theater").resolve("theater");
+		if (java.nio.file.Files.exists(theaterWorld)) {
+			throw new AssertionError("temporary theater world was not deleted");
+		}
+		context.setScreen(() -> new TitleScreen());
+		System.out.println("[Replayed test] main menu theater OK");
 	}
 
 	/**
@@ -83,11 +135,15 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 	 */
 	private void dieAndCheck(ClientGameTestContext context, TestServerContext server, String name,
 			Set<DeathCause> expectedCauses, boolean expectKiller, String... commands) {
+		deathScreenRendered = false;
 		Replay replay = die(context, server, commands);
 		context.waitFor(client -> client.screen instanceof ReplayScreen, 40);
 
 		context.waitTicks(12);
 		context.takeScreenshot("intro-" + name);
+		if (deathScreenRendered) {
+			throw new AssertionError(name + ": the vanilla death screen was shown before the replay");
+		}
 		context.waitTicks(40);
 		context.takeScreenshot("replay-" + name);
 
@@ -176,13 +232,14 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 			session().timeline().setPaused(false);
 			session().seek(40);
 		});
-		context.getInput().pressKey(ReplayedKeys.PAUSE);
+		// The default keys, like in a video player: Space pauses, arrow keys change the speed.
+		context.getInput().pressKey(GLFW.GLFW_KEY_SPACE);
 		context.waitTicks(2);
 		check(context, "pause", session -> session.timeline().isPaused());
-		context.getInput().pressKey(ReplayedKeys.FASTER);
+		context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
 		check(context, "faster", session -> session.timeline().speed() == 2.0F);
-		context.getInput().pressKey(ReplayedKeys.SLOWER);
-		context.getInput().pressKey(ReplayedKeys.SLOWER);
+		context.getInput().pressKey(GLFW.GLFW_KEY_LEFT);
+		context.getInput().pressKey(GLFW.GLFW_KEY_LEFT);
 		check(context, "slower", session -> session.timeline().speed() == 0.5F);
 		double before = context.computeOnClient(client -> session().timeline().position());
 		context.getInput().pressKey(ReplayedKeys.SEEK_BACK);
@@ -311,6 +368,37 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(DeathScreen.class);
 		respawn(context, "crowded");
 		server.runCommand("kill @e[type=chicken]");
+	}
+
+	/**
+	 * Like many public servers: the player is respawned far away right after dying, so the place of
+	 * death unloads on the client. The replay must not play in emptiness; it is saved instead.
+	 */
+	private void serverMovesPlayerAway(ClientGameTestContext context, TestServerContext server) {
+		server.runCommand("spawnpoint @p 4000 -60 0");
+		int savedBefore = savedReplayCount(context);
+		nextX += 64;
+		server.runCommand("tp @p " + nextX + " -60 0 0 0");
+		context.waitTicks(60);
+		Replay before = context.computeOnClient(client -> ReplayedFabricClient.get().recorder().lastReplay());
+		server.runCommand("kill @p");
+		context.waitTicks(3);
+		server.runOnServer(minecraftServer -> {
+			for (var player : java.util.List.copyOf(minecraftServer.getPlayerList().getPlayers())) {
+				minecraftServer.getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+			}
+		});
+		context.waitFor(client -> ReplayedFabricClient.get().recorder().lastReplay() != before, 200);
+		context.waitFor(client -> savedReplayCount() > savedBefore, 200);
+		context.waitTicks(40);
+		context.takeScreenshot("moved-away");
+		context.runOnClient(client -> {
+			if (client.screen instanceof ReplayScreen || ReplayedFabricClient.get().controller().isPlaying()) {
+				throw new AssertionError("replay plays although the place of death is not loaded");
+			}
+		});
+		server.runCommand("spawnpoint @p 0 -60 0");
+		System.out.println("[Replayed test] moved away by server OK: replay saved instead of shown empty");
 	}
 
 	private static int savedReplayCount(ClientGameTestContext context) {

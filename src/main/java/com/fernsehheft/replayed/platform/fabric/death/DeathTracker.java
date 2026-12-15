@@ -53,8 +53,18 @@ public final class DeathTracker {
 	/** The player entity that died. Respawning always creates a new player entity. */
 	private LocalPlayer deadPlayer;
 
-	public DeathTracker(ReplayRecorder recorder) {
+	/** Receives every detected death of the local player, on the client thread. */
+	@FunctionalInterface
+	public interface DeathListener {
+		/** Called right before the death is handed to the recorder, while the world is still as it was. */
+		void onDeath(DeathInfo death, int localPlayerId);
+	}
+
+	private final DeathListener onDeath;
+
+	public DeathTracker(ReplayRecorder recorder, DeathListener onDeath) {
 		this.recorder = recorder;
+		this.onDeath = onDeath;
 	}
 
 	/** Called for every damage event packet. */
@@ -180,6 +190,7 @@ public final class DeathTracker {
 				System.currentTimeMillis()
 		);
 		deadPlayer = player;
+		onDeath.onDeath(death, player.getId());
 		recorder.onDeath(death, createMetadata(client), player.getId());
 	}
 

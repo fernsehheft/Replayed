@@ -4,6 +4,7 @@ import com.fernsehheft.replayed.core.ReplayedCore;
 import com.fernsehheft.replayed.core.data.EntityInfo;
 import com.fernsehheft.replayed.core.data.StringPool;
 import com.fernsehheft.replayed.core.data.TickFrame;
+import com.fernsehheft.replayed.core.data.WorldSnapshot;
 import com.fernsehheft.replayed.core.death.DeathInfo;
 
 import java.util.List;
@@ -22,6 +23,8 @@ import java.util.Map;
  * @param death            information about the death itself
  * @param deathFrame       index of the last frame recorded before the death was detected
  * @param localPlayerId    network id of the local player inside the frames
+ * @param world            blocks around the death, or {@code null} if none were captured
+ *                         (for example in replays saved by older versions)
  */
 public record Replay(
 		ReplayMetadata metadata,
@@ -30,7 +33,8 @@ public record Replay(
 		List<TickFrame> frames,
 		DeathInfo death,
 		int deathFrame,
-		int localPlayerId
+		int localPlayerId,
+		WorldSnapshot world
 ) {
 	public Replay {
 		entities = Map.copyOf(entities);
@@ -55,5 +59,10 @@ public record Replay(
 
 	public EntityInfo entity(int entityId) {
 		return entities.get(entityId);
+	}
+
+	/** Returns a copy of this replay with the given world snapshot. */
+	public Replay withWorld(WorldSnapshot snapshot) {
+		return new Replay(metadata, strings, entities, frames, death, deathFrame, localPlayerId, snapshot);
 	}
 }

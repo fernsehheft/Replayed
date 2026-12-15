@@ -12,6 +12,7 @@ import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
@@ -31,8 +32,9 @@ import java.util.Locale;
  * Lists saved replays with their death message, world and length, and lets the player play,
  * rename and delete them or open the replay folder.
  *
- * <p>Saved replays are shown in the world the player is currently in, at the recorded coordinates.
- * In another world or dimension the surroundings will not match, which the screen points out.
+ * <p>In a world, saved replays are shown right there, at the recorded coordinates; in another world
+ * or dimension the surroundings will not match, which the screen points out. From the main menu, a
+ * replay opens in a temporary world with the recorded surroundings (see the replay theater).
  */
 public class ReplayBrowserScreen extends Screen {
 	private static final Logger LOGGER = LoggerFactory.getLogger("Replayed");
@@ -108,7 +110,10 @@ public class ReplayBrowserScreen extends Screen {
 	private void updateButtons() {
 		ReplayEntry selected = list.getSelected();
 		boolean readable = selected != null && selected.entry.isReadable();
-		playButton.active = readable && minecraft.level != null && minecraft.player != null;
+		// In a world the replay plays right there (if that place is loaded); from the main menu it
+		// opens the theater.
+		boolean inWorld = minecraft.level != null && minecraft.player != null;
+		playButton.active = readable && (inWorld ? isLoadedHere(selected.entry.header()) : minecraft.level == null);
 		renameButton.active = selected != null;
 		deleteButton.active = selected != null;
 		if (selected == null) {
@@ -116,7 +121,9 @@ public class ReplayBrowserScreen extends Screen {
 		} else if (!readable) {
 			setStatus(Component.translatable("replayed.browser.unreadable", selected.entry.error()), RED);
 		} else if (minecraft.level == null) {
-			setStatus(Component.translatable("replayed.browser.join_world"), YELLOW);
+			setStatus(selected.entry.header().hasWorld()
+					? Component.translatable("replayed.browser.theater")
+					: Component.translatable("replayed.browser.theater_no_world"), selected.entry.header().hasWorld() ? GRAY : YELLOW);
 		} else {
 			setStatus(surroundingsWarning(selected.entry.header()), YELLOW);
 		}
@@ -125,18 +132,23 @@ public class ReplayBrowserScreen extends Screen {
 	/** Explains when the current world will not match the recorded surroundings. */
 	private Component surroundingsWarning(ReplayCodec.Header header) {
 		Minecraft client = minecraft;
+		if (!isLoadedHere(header)) {
+			return Component.translatable("replayed.browser.far_away",
+					(int) header.death().x(), (int) header.death().y(), (int) header.death().z());
+		}
 		if (!header.metadata().worldName().equals(DeathTracker.worldName(client))) {
 			return Component.translatable("replayed.browser.other_world", header.metadata().worldName());
 		}
 		if (!client.level.dimension().identifier().toString().equals(header.death().dimension())) {
 			return Component.translatable("replayed.browser.other_dimension", header.death().dimension());
 		}
-		double distance = Math.sqrt(client.player.distanceToSqr(header.death().x(), header.death().y(), header.death().z()));
-		if (distance > client.options.getEffectiveRenderDistance() * 16.0) {
-			return Component.translatable("replayed.browser.far_away",
-					(int) header.death().x(), (int) header.death().y(), (int) header.death().z());
-		}
 		return Component.empty();
+	}
+
+	/** Whether the place of the death is loaded in the current world, so the replay has surroundings. */
+	private boolean isLoadedHere(ReplayCodec.Header header) {
+		return minecraft.level != null && minecraft.level.hasChunkAt(
+				BlockPos.containing(header.death().x(), header.death().y(), header.death().z()));
 	}
 
 	private void setStatus(Component message, int color) {
@@ -151,7 +163,11 @@ public class ReplayBrowserScreen extends Screen {
 		}
 		try {
 			Replay replay = library().load(selected.entry.file());
-			ReplayedFabricClient.get().controller().play(replay, this, true);
+			if (minecraft.level == null) {
+				ReplayedFabricClient.get().theater().open(minecraft, replay, this);
+			} else {
+				ReplayedFabricClient.get().controller().play(replay, this, true, true);
+			}
 		} catch (IOException | RuntimeException e) {
 			LOGGER.warn("Could not load replay {}", selected.entry.file(), e);
 			setStatus(Component.translatable("replayed.browser.unreadable", e.getMessage()), RED);

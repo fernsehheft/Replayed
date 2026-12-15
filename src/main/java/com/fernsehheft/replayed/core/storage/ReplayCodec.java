@@ -4,6 +4,7 @@ import com.fernsehheft.replayed.core.data.EntityInfo;
 import com.fernsehheft.replayed.core.data.EntityKind;
 import com.fernsehheft.replayed.core.data.StringPool;
 import com.fernsehheft.replayed.core.data.TickFrame;
+import com.fernsehheft.replayed.core.data.WorldSnapshot;
 import com.fernsehheft.replayed.core.death.DeathCause;
 import com.fernsehheft.replayed.core.death.DeathInfo;
 import com.fernsehheft.replayed.core.replay.Replay;
@@ -36,6 +37,7 @@ import java.util.zip.GZIPOutputStream;
  * metadata, death info, frame count, death frame, local player id
  * --- body ---
  * string pool, entity infos, frames
+ * world snapshot (version 2+, only if the header says there is one)
  * </pre>
  *
  * Strings are stored as length-prefixed UTF-8. Nullable strings are prefixed with a presence flag.
@@ -51,7 +53,8 @@ public final class ReplayCodec {
 	}
 
 	/** Header information that can be read without loading all frames. */
-	public record Header(ReplayMetadata metadata, DeathInfo death, int frameCount, int deathFrame, int localPlayerId) {
+	public record Header(ReplayMetadata metadata, DeathInfo death, int frameCount, int deathFrame, int localPlayerId,
+			boolean hasWorld) {
 		public double durationSeconds() {
 			return frameCount / 20.0;
 		}
@@ -77,6 +80,7 @@ public final class ReplayCodec {
 		out.writeInt(replay.frameCount());
 		out.writeInt(replay.deathFrame());
 		out.writeInt(replay.localPlayerId());
+		out.writeBoolean(replay.world() != null);
 
 		List<String> strings = replay.strings().values();
 		out.writeInt(strings.size());
@@ -91,6 +95,9 @@ public final class ReplayCodec {
 
 		for (TickFrame frame : replay.frames()) {
 			writeFrame(out, frame);
+		}
+		if (replay.world() != null) {
+			writeWorld(out, replay.world());
 		}
 		out.flush();
 		gzip.finish();
@@ -134,6 +141,52 @@ public final class ReplayCodec {
 		}
 		out.writeInt(info.trackedData().length);
 		out.write(info.trackedData());
+	}
+
+	private static void writeWorld(DataOutputStream out, WorldSnapshot world) throws IOException {
+		out.writeInt(world.minX());
+		out.writeInt(world.minY());
+		out.writeInt(world.minZ());
+		out.writeInt(world.sizeX());
+		out.writeInt(world.sizeY());
+		out.writeInt(world.sizeZ());
+		out.writeLong(world.dayTime());
+		out.writeInt(world.palette().size());
+		for (String state : world.palette()) {
+			writeString(out, state);
+		}
+		// Palette indices are small; variable-length ints keep the file compact before gzip.
+		for (int block : world.blocks()) {
+			writeVarInt(out, block);
+		}
+	}
+
+	private static WorldSnapshot readWorld(DataInputStream in) throws IOException {
+		int minX = in.readInt();
+		int minY = in.readInt();
+		int minZ = in.readInt();
+		int sizeX = in.readInt();
+		int sizeY = in.readInt();
+		int sizeZ = in.readInt();
+		if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0
+				|| sizeX > WorldSnapshot.MAX_SIZE || sizeY > WorldSnapshot.MAX_SIZE || sizeZ > WorldSnapshot.MAX_SIZE) {
+			throw new IOException("Invalid world snapshot size");
+		}
+		long dayTime = in.readLong();
+		int paletteSize = readCount(in);
+		List<String> palette = new ArrayList<>(paletteSize);
+		for (int i = 0; i < paletteSize; i++) {
+			palette.add(readString(in));
+		}
+		int[] blocks = new int[sizeX * sizeY * sizeZ];
+		for (int i = 0; i < blocks.length; i++) {
+			int index = readVarInt(in);
+			if (index < 0 || index >= paletteSize) {
+				throw new IOException("Invalid palette index " + index);
+			}
+			blocks[i] = index;
+		}
+		return new WorldSnapshot(minX, minY, minZ, sizeX, sizeY, sizeZ, palette, blocks, dayTime);
 	}
 
 	private static void writeFrame(DataOutputStream out, TickFrame frame) throws IOException {
@@ -198,8 +251,9 @@ public final class ReplayCodec {
 		for (int i = 0; i < header.frameCount(); i++) {
 			frames.add(readFrame(in));
 		}
+		WorldSnapshot world = header.hasWorld() ? readWorld(in) : null;
 		return new Replay(header.metadata(), StringPool.of(strings), entities, frames, header.death(),
-				header.deathFrame(), header.localPlayerId());
+				header.deathFrame(), header.localPlayerId(), world);
 	}
 
 	private static DataInputStream open(InputStream source) throws IOException {
@@ -244,7 +298,11 @@ public final class ReplayCodec {
 		if (frameCount == 0) {
 			throw new IOException("Replay has no frames");
 		}
-		return new Header(metadata, death, frameCount, in.readInt(), in.readInt());
+		int deathFrame = in.readInt();
+		int localPlayerId = in.readInt();
+		// Version 1 files have no world snapshot.
+		boolean hasWorld = version >= 2 && in.readBoolean();
+		return new Header(metadata, death, frameCount, deathFrame, localPlayerId, hasWorld);
 	}
 
 	private static EntityInfo readEntity(DataInputStream in) throws IOException {
@@ -334,6 +392,27 @@ public final class ReplayCodec {
 
 	private static String readNullableString(DataInputStream in) throws IOException {
 		return in.readBoolean() ? readString(in) : null;
+	}
+
+	private static void writeVarInt(DataOutputStream out, int value) throws IOException {
+		int remaining = value;
+		while ((remaining & ~0x7F) != 0) {
+			out.writeByte((remaining & 0x7F) | 0x80);
+			remaining >>>= 7;
+		}
+		out.writeByte(remaining);
+	}
+
+	private static int readVarInt(DataInputStream in) throws IOException {
+		int value = 0;
+		for (int shift = 0; shift < 35; shift += 7) {
+			int b = in.readUnsignedByte();
+			value |= (b & 0x7F) << shift;
+			if ((b & 0x80) == 0) {
+				return value;
+			}
+		}
+		throw new IOException("Variable-length int too long");
 	}
 
 	private static void writeUuid(DataOutputStream out, UUID uuid) throws IOException {

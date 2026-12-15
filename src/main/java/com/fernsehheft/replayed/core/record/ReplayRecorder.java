@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * Loader-independent recording state machine.
@@ -60,6 +61,8 @@ public final class ReplayRecorder {
 	private int framesSinceDeath;
 
 	private Replay lastReplay;
+	/** Lets the platform add data that needs the game, for example the world snapshot. */
+	private UnaryOperator<Replay> finisher = UnaryOperator.identity();
 
 	/**
 	 * @param bufferSeconds  how many seconds before a death are kept
@@ -90,6 +93,11 @@ public final class ReplayRecorder {
 			buffer = new FrameRingBuffer(capacity);
 			entities.clear();
 		}
+	}
+
+	/** Sets a step that completes every replay before it is published (default: none). */
+	public void setFinisher(UnaryOperator<Replay> finisher) {
+		this.finisher = finisher == null ? UnaryOperator.identity() : finisher;
 	}
 
 	public StringPool strings() {
@@ -223,6 +231,7 @@ public final class ReplayRecorder {
 		}
 		Replay replay = buildReplay(death, metadata, pendingLocalPlayerId, framesSinceDeath);
 		if (replay != null) {
+			replay = finisher.apply(replay);
 			lastReplay = replay;
 			listener.accept(replay);
 		}
@@ -261,7 +270,7 @@ public final class ReplayRecorder {
 				infos.put(id, tracked.info);
 			}
 		}
-		return new Replay(metadata, StringPool.of(strings.values()), infos, frames, death, deathIndex - start, localPlayerId);
+		return new Replay(metadata, StringPool.of(strings.values()), infos, frames, death, deathIndex - start, localPlayerId, null);
 	}
 
 	private void pruneEntities() {

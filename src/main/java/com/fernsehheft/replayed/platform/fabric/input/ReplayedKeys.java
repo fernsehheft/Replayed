@@ -15,12 +15,14 @@ import org.lwjgl.glfw.GLFW;
 public final class ReplayedKeys {
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("replayed", "replay"));
 
-	public static final KeyMapping PAUSE = register("pause", GLFW.GLFW_KEY_P);
+	// Video player style defaults. Space is also the jump key; both can share it because replay keys
+	// are only read while a replay is open, where the game ignores movement keys.
+	public static final KeyMapping PAUSE = register("play_pause", GLFW.GLFW_KEY_SPACE);
+	public static final KeyMapping SLOWER = register("speed_down", GLFW.GLFW_KEY_LEFT);
+	public static final KeyMapping FASTER = register("speed_up", GLFW.GLFW_KEY_RIGHT);
+	public static final KeyMapping SEEK_BACK = register("step_back", GLFW.GLFW_KEY_J);
+	public static final KeyMapping SEEK_FORWARD = register("step_forward", GLFW.GLFW_KEY_L);
 	public static final KeyMapping RESTART = register("restart", GLFW.GLFW_KEY_R);
-	public static final KeyMapping SEEK_BACK = register("seek_back", GLFW.GLFW_KEY_LEFT);
-	public static final KeyMapping SEEK_FORWARD = register("seek_forward", GLFW.GLFW_KEY_RIGHT);
-	public static final KeyMapping SLOWER = register("slower", GLFW.GLFW_KEY_DOWN);
-	public static final KeyMapping FASTER = register("faster", GLFW.GLFW_KEY_UP);
 	public static final KeyMapping NEXT_CAMERA = register("next_camera", GLFW.GLFW_KEY_C);
 	public static final KeyMapping SAVE = register("save", GLFW.GLFW_KEY_K);
 	/** Opens the saved replays from anywhere in game. Unbound by default. */

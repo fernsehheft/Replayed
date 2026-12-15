@@ -138,6 +138,7 @@ class PlaybackTest {
 				frames,
 				new DeathInfo("Tester died", null, DeathCause.OTHER, -1, -1, null, null, 0, 0, 0, "minecraft:overworld", 0L),
 				frames.size() - 1,
-				5);
+				5,
+				null);
 	}
 }
