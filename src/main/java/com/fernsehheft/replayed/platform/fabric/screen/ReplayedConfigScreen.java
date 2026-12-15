@@ -9,6 +9,7 @@ import com.mojang.serialization.Codec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.Component;
@@ -68,7 +69,10 @@ public class ReplayedConfigScreen extends OptionsSubScreen {
 				intOption("entityRadius", ReplayedConfig.MIN_ENTITY_RADIUS, ReplayedConfig.MAX_ENTITY_RADIUS,
 						working.entityRadius, value -> Component.translatable("replayed.config.unit.blocks", value),
 						value -> working.entityRadius = value),
-				booleanOption("recordItems", working.recordItems, value -> working.recordItems = value));
+				booleanOption("recordItems", working.recordItems, value -> working.recordItems = value),
+				booleanOption("autoSave", working.autoSave, value -> working.autoSave = value));
+		list.addSmall(Button.builder(Component.translatable("replayed.config.browser"),
+				button -> minecraft.setScreen(new ReplayBrowserScreen(this))).build(), null);
 	}
 
 	@Override

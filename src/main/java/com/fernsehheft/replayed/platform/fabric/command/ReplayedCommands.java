@@ -5,6 +5,7 @@ import com.fernsehheft.replayed.core.record.FrameRingBuffer;
 import com.fernsehheft.replayed.core.record.ReplayRecorder;
 import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
+import com.fernsehheft.replayed.platform.fabric.screen.ReplayBrowserScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayedConfigScreen;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
@@ -25,6 +26,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
  *     <li>{@code /replayed play}: plays the replay of the most recent death again</li>
  *     <li>{@code /replayed stop}: stops the replay that is playing</li>
  *     <li>{@code /replayed config}: opens the settings</li>
+ *     <li>{@code /replayed browser}: lists saved replays</li>
  * </ul>
  */
 public final class ReplayedCommands {
@@ -36,7 +38,8 @@ public final class ReplayedCommands {
 				.then(literal("buffer").executes(ReplayedCommands::buffer))
 				.then(literal("play").executes(ReplayedCommands::play))
 				.then(literal("stop").executes(ReplayedCommands::stop))
-				.then(literal("config").executes(ReplayedCommands::config)));
+				.then(literal("config").executes(ReplayedCommands::config))
+				.then(literal("browser").executes(ReplayedCommands::browser)));
 	}
 
 	private static int buffer(CommandContext<FabricClientCommandSource> context) {
@@ -73,6 +76,12 @@ public final class ReplayedCommands {
 		// Opened on the next tick: the chat screen closes itself after running a command.
 		Minecraft client = context.getSource().getClient();
 		client.schedule(() -> client.setScreen(new ReplayedConfigScreen(null)));
+		return 1;
+	}
+
+	private static int browser(CommandContext<FabricClientCommandSource> context) {
+		Minecraft client = context.getSource().getClient();
+		client.schedule(() -> client.setScreen(new ReplayBrowserScreen(null)));
 		return 1;
 	}
 

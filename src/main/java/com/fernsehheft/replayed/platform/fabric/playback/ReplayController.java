@@ -19,6 +19,7 @@ public final class ReplayController {
 	private ReplaySession session;
 	private Replay pendingReplay;
 	private Screen pendingReturnScreen;
+	private boolean pendingAnyDimension;
 
 	/**
 	 * Requests playback of a replay.
@@ -27,8 +28,16 @@ public final class ReplayController {
 	 *                     {@code null}
 	 */
 	public void play(Replay replay, Screen returnScreen) {
+		play(replay, returnScreen, false);
+	}
+
+	/**
+	 * @param anyDimension allow playing in another dimension than the recording (saved replays)
+	 */
+	public void play(Replay replay, Screen returnScreen, boolean anyDimension) {
 		pendingReplay = replay;
 		pendingReturnScreen = returnScreen;
+		pendingAnyDimension = anyDimension;
 	}
 
 	/** Called at the end of every client tick. */
@@ -39,7 +48,7 @@ public final class ReplayController {
 			pendingReplay = null;
 			pendingReturnScreen = null;
 			stop();
-			client.setScreen(new ReplayScreen(this, replay, returnScreen));
+			client.setScreen(new ReplayScreen(this, replay, returnScreen, pendingAnyDimension));
 		}
 		if (session != null) {
 			session.tick();
@@ -55,9 +64,9 @@ public final class ReplayController {
 	 *
 	 * @return the session, or {@code null} if the replay can not be shown here
 	 */
-	public ReplaySession startSession(Minecraft client, Replay replay, CameraMode cameraMode) {
+	public ReplaySession startSession(Minecraft client, Replay replay, CameraMode cameraMode, boolean anyDimension) {
 		stop();
-		session = ReplaySession.start(client, replay, cameraMode);
+		session = ReplaySession.start(client, replay, cameraMode, anyDimension);
 		if (session == null && client.player != null) {
 			client.player.displayClientMessage(Component.translatable("replayed.message.wrong_dimension"), false);
 		}

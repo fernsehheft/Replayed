@@ -11,6 +11,8 @@ import com.fernsehheft.replayed.platform.fabric.death.DeathTracker;
 import com.fernsehheft.replayed.platform.fabric.input.ReplayedKeys;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplayController;
 import com.fernsehheft.replayed.platform.fabric.record.FrameCapture;
+import com.fernsehheft.replayed.platform.fabric.screen.ReplayBrowserScreen;
+import com.fernsehheft.replayed.platform.fabric.storage.ReplayStorage;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -42,6 +44,7 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 	private FrameCapture capture;
 	private DeathTracker deathTracker;
 	private ReplayController controller;
+	private ReplayStorage storage;
 
 	public static ReplayedFabricClient get() {
 		return instance;
@@ -55,6 +58,7 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 		capture = new FrameCapture(recorder);
 		deathTracker = new DeathTracker(recorder);
 		controller = new ReplayController();
+		storage = new ReplayStorage();
 
 		ReplayedKeys.init();
 		ClientTickEvents.END_CLIENT_TICK.register(this::onEndTick);
@@ -73,6 +77,11 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 			capture.capture(client, config.entityRadius, config.recordItems, deathTracker::isOfInterest);
 		}
 		controller.tick(client);
+		while (ReplayedKeys.OPEN_BROWSER.consumeClick()) {
+			if (client.screen == null) {
+				client.setScreen(new ReplayBrowserScreen(null));
+			}
+		}
 	}
 
 	private void resetRecording() {
@@ -84,6 +93,9 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 	private void onReplayReady(Replay replay) {
 		LOGGER.info("Recorded death replay: \"{}\" ({}, {} frames, {} entities)", replay.death().message(),
 				replay.death().cause().shortName(), replay.frameCount(), replay.entities().size());
+		if (config.autoSave) {
+			storage.saveAsync(replay, false);
+		}
 		Minecraft client = Minecraft.getInstance();
 		// Only play automatically while the death screen is up: with immediate respawn enabled, the
 		// player is already back in the game and the replay stays available via /replayed play.
@@ -125,5 +137,9 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 
 	public ReplayController controller() {
 		return controller;
+	}
+
+	public ReplayStorage storage() {
+		return storage;
 	}
 }

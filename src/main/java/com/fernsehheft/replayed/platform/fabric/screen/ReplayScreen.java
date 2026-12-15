@@ -44,6 +44,7 @@ public class ReplayScreen extends Screen {
 	private final Screen returnScreen;
 	private final ReplayedConfig config;
 	private final ReplaySequence sequence;
+	private final boolean anyDimension;
 
 	private ReplaySession session;
 	private ReplayControls controls;
@@ -55,8 +56,9 @@ public class ReplayScreen extends Screen {
 	private boolean underlayInitialized;
 	private int age;
 
-	public ReplayScreen(ReplayController controller, Replay replay, Screen returnScreen) {
+	public ReplayScreen(ReplayController controller, Replay replay, Screen returnScreen, boolean anyDimension) {
 		super(Component.translatable("replayed.screen.title"));
+		this.anyDimension = anyDimension;
 		this.controller = controller;
 		this.replay = replay;
 		this.returnScreen = returnScreen;
@@ -101,7 +103,7 @@ public class ReplayScreen extends Screen {
 	private void syncSessionWithPhase(Phase before) {
 		Phase phase = sequence.phase();
 		if (sequence.showsReplay() && session == null && !finished) {
-			session = controller.startSession(minecraft, replay, config.defaultCamera);
+			session = controller.startSession(minecraft, replay, config.defaultCamera, anyDimension);
 			if (session == null) {
 				failed = true;
 				return;
@@ -246,6 +248,8 @@ public class ReplayScreen extends Screen {
 			timeline.stepSpeed(1);
 		} else if (ReplayedKeys.NEXT_CAMERA.matches(event)) {
 			session.setCameraMode(session.cameraMode().next());
+		} else if (ReplayedKeys.SAVE.matches(event)) {
+			ReplayedFabricClient.get().storage().saveAsync(replay, true);
 		} else {
 			return false;
 		}

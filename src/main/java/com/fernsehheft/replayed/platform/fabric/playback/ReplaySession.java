@@ -97,15 +97,18 @@ public final class ReplaySession {
 	/**
 	 * Starts playing a replay in the current level.
 	 *
+	 * @param anyDimension also play when the player is in a different dimension than the recording
 	 * @return the running session, or {@code null} if the replay can not be shown here (no world, or
-	 * the player is in a different dimension than the one the replay was recorded in)
+	 * a different dimension while {@code anyDimension} is false)
 	 */
-	public static ReplaySession start(Minecraft client, Replay replay, CameraMode cameraMode) {
+	public static ReplaySession start(Minecraft client, Replay replay, CameraMode cameraMode, boolean anyDimension) {
 		ClientLevel level = client.level;
 		if (level == null || client.player == null) {
 			return null;
 		}
-		if (!level.dimension().identifier().toString().equals(replay.death().dimension())) {
+		// A fresh death is always shown where it happened. Saved replays may be watched anywhere; the
+		// browser warns that the surroundings will not match.
+		if (!anyDimension && !level.dimension().identifier().toString().equals(replay.death().dimension())) {
 			return null;
 		}
 		ReplaySession session = new ReplaySession(client, level, replay, cameraMode);

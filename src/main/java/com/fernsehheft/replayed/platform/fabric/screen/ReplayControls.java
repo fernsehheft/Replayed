@@ -2,13 +2,14 @@ package com.fernsehheft.replayed.platform.fabric.screen;
 
 import com.fernsehheft.replayed.core.camera.CameraMode;
 import com.fernsehheft.replayed.core.playback.PlaybackTimeline;
+import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplaySession;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * Minimal playback controls along the bottom edge: restart, play/pause, speed, camera and a thin
+ * Minimal playback controls along the bottom edge: restart, play/pause, speed, camera, save and a thin
  * timeline that can be clicked and dragged.
  *
  * <p>The controls are hidden while the replay plays undisturbed and fade in when the mouse moves,
@@ -42,6 +43,7 @@ final class ReplayControls {
 	private final Hit playPause = new Hit();
 	private final Hit speed = new Hit();
 	private final Hit camera = new Hit();
+	private final Hit save = new Hit();
 
 	ReplayControls(Font font, ReplaySession session) {
 		this.font = font;
@@ -107,7 +109,10 @@ final class ReplayControls {
 		x = drawButton(graphics, playPause, Component.literal(timeline.isPaused() || timeline.isFinished() ? "\u25B6" : "\u275A\u275A"),
 				x, mouseX, mouseY, alpha) + 10;
 		x = drawButton(graphics, speed, Component.literal(formatSpeed(timeline.speed())), x, mouseX, mouseY, alpha) + 14;
-		drawButton(graphics, camera, cameraLabel(), x, mouseX, mouseY, alpha);
+		x = drawButton(graphics, camera, cameraLabel(), x, mouseX, mouseY, alpha) + 14;
+		boolean saved = ReplayedFabricClient.get().storage().isSaved(session.replay());
+		drawButton(graphics, save, Component.translatable(saved ? "replayed.controls.saved" : "replayed.controls.save"),
+				x, mouseX, mouseY, saved ? alpha * 0.6F : alpha);
 	}
 
 	private Component cameraLabel() {
@@ -150,6 +155,10 @@ final class ReplayControls {
 		}
 		if (camera.contains(mouseX, mouseY)) {
 			session.setCameraMode(session.cameraMode().next());
+			return true;
+		}
+		if (save.contains(mouseX, mouseY)) {
+			ReplayedFabricClient.get().storage().saveAsync(session.replay(), true);
 			return true;
 		}
 		if (mouseY >= trackY - 5 && mouseY <= trackY + 6 && mouseX >= trackLeft - 2 && mouseX <= trackRight + 2) {

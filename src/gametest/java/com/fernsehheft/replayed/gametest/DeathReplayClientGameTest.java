@@ -9,6 +9,7 @@ import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
 import com.fernsehheft.replayed.platform.fabric.input.ReplayedKeys;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplaySession;
+import com.fernsehheft.replayed.platform.fabric.screen.ReplayBrowserScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayedConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -69,6 +70,7 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 			camerasAndControls(context, server);
 			playsToTheEndAndReturns(context, server);
 			buttonModeShowsRewatchButton(context, server);
+			autoSaveAndBrowser(context, server);
 		}
 	}
 
@@ -188,6 +190,12 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 		context.waitTicks(1);
 		check(context, "restart", session -> !session.timeline().isPaused() && session.timeline().position() < 5);
 
+		// Saving with the key writes a file in the background.
+		int filesBefore = savedReplayCount(context);
+		context.getInput().pressKey(ReplayedKeys.SAVE);
+		context.waitFor(client -> savedReplayCount() > filesBefore, 100);
+		System.out.println("[Replayed test] save key OK");
+
 		// Moving the mouse reveals the controls.
 		context.runOnClient(client -> session().timeline().setPaused(true));
 		context.getInput().setCursorPos(400, 300);
@@ -202,6 +210,65 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(DeathScreen.class);
 		respawn(context, "controls");
 		withConfig(context, config -> config.introAnimation = TransitionStyle.REWIND);
+	}
+
+	/** Auto-save stores every death; the browser lists saved replays and plays them. */
+	private void autoSaveAndBrowser(ClientGameTestContext context, TestServerContext server) {
+		withConfig(context, config -> config.autoSave = true);
+		int before = savedReplayCount(context);
+		die(context, server, "execute at @p run summon skeleton ~3 ~ ~3 {NoAI:1b}", "WAIT",
+				"execute as @p run damage @s 1000 minecraft:arrow by @e[type=skeleton,limit=1,sort=nearest]");
+		context.waitFor(client -> savedReplayCount() > before, 100);
+		System.out.println("[Replayed test] auto-save OK");
+		context.waitFor(client -> client.screen instanceof ReplayScreen, 40);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitForScreen(DeathScreen.class);
+		respawn(context, "auto-save");
+		withConfig(context, config -> config.autoSave = false);
+
+		// Stand where the newest replay was recorded, so its surroundings are loaded.
+		server.runCommand("tp @p " + nextX + " -60 0 0 0");
+		context.waitTicks(40);
+		context.setScreen(() -> new ReplayBrowserScreen(null));
+		context.waitTicks(5);
+		context.runOnClient(client -> {
+			ReplayBrowserScreen browser = (ReplayBrowserScreen) client.screen;
+			if (browser.replayCount() < 2) {
+				throw new AssertionError("browser lists " + browser.replayCount() + " replays");
+			}
+			browser.select(0);
+		});
+		context.waitTicks(2);
+		context.takeScreenshot("browser");
+		context.clickScreenButton("replayed.browser.play");
+		context.waitFor(client -> client.screen instanceof ReplayScreen, 40);
+		context.waitTicks(50);
+		context.takeScreenshot("saved-replay");
+		context.runOnClient(client -> {
+			if (!ReplayedFabricClient.get().controller().isPlaying()) {
+				throw new AssertionError("saved replay is not playing");
+			}
+		});
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitForScreen(ReplayBrowserScreen.class);
+		context.setScreen(() -> null);
+		System.out.println("[Replayed test] browser OK");
+	}
+
+	private static int savedReplayCount(ClientGameTestContext context) {
+		return context.computeOnClient(client -> savedReplayCount());
+	}
+
+	private static int savedReplayCount() {
+		try {
+			return ReplayedFabricClient.get().storage().library().list().size();
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	private static ReplaySession session() {

@@ -22,6 +22,9 @@ public final class ReplayedKeys {
 	public static final KeyMapping SLOWER = register("slower", GLFW.GLFW_KEY_DOWN);
 	public static final KeyMapping FASTER = register("faster", GLFW.GLFW_KEY_UP);
 	public static final KeyMapping NEXT_CAMERA = register("next_camera", GLFW.GLFW_KEY_C);
+	public static final KeyMapping SAVE = register("save", GLFW.GLFW_KEY_K);
+	/** Opens the saved replays from anywhere in game. Unbound by default. */
+	public static final KeyMapping OPEN_BROWSER = register("open_browser", GLFW.GLFW_KEY_UNKNOWN);
 
 	private ReplayedKeys() {
 	}
