@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.fernsehheft.replayed.platform.fabric.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"AbstractClientPlayerMixin",
+		"ClientLevelMixin",
+		"ClientPacketListenerMixin",
+		"DeathScreenAccessor",
+		"EntityInvoker",
+		"EntityRenderDispatcherMixin",
+		"LivingEntityAccessor",
+		"WalkAnimationStateAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

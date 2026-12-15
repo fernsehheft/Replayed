@@ -1,0 +1,6 @@
+{
+	"replayed.screen.title": "Death Replay",
+	"replayed.screen.close_hint": "Esc: back to the respawn screen",
+	"replayed.message.no_replay": "There is no death replay yet.",
+	"replayed.message.wrong_dimension": "This replay was recorded in another dimension and can't be shown here."
+}

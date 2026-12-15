@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"id": "replayed",
+	"version": "${version}",
+	"name": "Replayed",
+	"description": "Watch a replay of your last seconds every time you die: see exactly how it happened, whatever killed you.",
+	"authors": [
+		"fernsehheft"
+	],
+	"contact": {
+		"homepage": "https://github.com/fernsehheft/replayed",
+		"sources": "https://github.com/fernsehheft/replayed",
+		"issues": "https://github.com/fernsehheft/replayed/issues"
+	},
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient"
+		]
+	},
+	"mixins": [
+		"replayed.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
