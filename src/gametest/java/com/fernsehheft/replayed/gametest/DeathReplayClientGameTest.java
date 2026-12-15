@@ -1,11 +1,13 @@
 package com.fernsehheft.replayed.gametest;
 
+import com.fernsehheft.replayed.core.camera.CameraMode;
 import com.fernsehheft.replayed.core.config.ReplayMode;
 import com.fernsehheft.replayed.core.config.ReplayedConfig;
 import com.fernsehheft.replayed.core.config.TransitionStyle;
 import com.fernsehheft.replayed.core.death.DeathCause;
 import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
+import com.fernsehheft.replayed.platform.fabric.input.ReplayedKeys;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplaySession;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayedConfigScreen;
@@ -64,6 +66,7 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 					"execute at @p run summon tnt ~ ~ ~1 {fuse:30}",
 					"execute at @p run summon tnt ~ ~ ~-1 {fuse:30}");
 
+			camerasAndControls(context, server);
 			playsToTheEndAndReturns(context, server);
 			buttonModeShowsRewatchButton(context, server);
 		}
@@ -106,6 +109,17 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 					+ " entities=" + replay.entities().size());
 		});
 
+		// Without a killer, the killer camera falls back to the chase camera.
+		if (!expectKiller) {
+			context.runOnClient(client -> {
+				session().setCameraMode(CameraMode.KILLER);
+				if (session().effectiveCameraMode() != CameraMode.CHASE) {
+					throw new AssertionError(name + ": killer camera without killer should fall back to chase");
+				}
+				session().setCameraMode(CameraMode.CHASE);
+			});
+		}
+
 		// Look at the moment of death as well: that is where killers and projectiles are visible.
 		context.runOnClient(client -> {
 			ReplaySession session = ReplayedFabricClient.get().controller().session();
@@ -122,6 +136,86 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("outro-" + name);
 		context.waitForScreen(DeathScreen.class);
 		respawn(context, name);
+	}
+
+	/** All camera modes work, and the playback keys and on-screen controls change the playback. */
+	private void camerasAndControls(ClientGameTestContext context, TestServerContext server) {
+		withConfig(context, config -> config.introAnimation = TransitionStyle.NONE);
+		die(context, server,
+				"execute at @p run summon zombie ~4 ~ ~3 {NoAI:1b}",
+				"WAIT",
+				"execute as @p run damage @s 1000 minecraft:mob_attack by @e[type=zombie,limit=1,sort=nearest]");
+		context.waitFor(client -> client.screen instanceof ReplayScreen, 40);
+		context.waitTicks(5);
+
+		for (CameraMode mode : CameraMode.values()) {
+			context.runOnClient(client -> {
+				ReplaySession session = session();
+				session.setCameraMode(mode);
+				session.seek(Math.max(0, session.replay().deathFrame() - 2));
+				session.timeline().setPaused(true);
+			});
+			context.waitTicks(4);
+			context.takeScreenshot("camera-" + mode.id());
+			context.runOnClient(client -> {
+				if (session().effectiveCameraMode() != mode) {
+					throw new AssertionError("camera " + mode + " fell back to " + session().effectiveCameraMode());
+				}
+			});
+		}
+		System.out.println("[Replayed test] camera modes OK");
+
+		// Keys: pause toggles, faster/slower step the speed, seeking moves, restart rewinds and resumes.
+		context.runOnClient(client -> {
+			session().setCameraMode(CameraMode.CHASE);
+			session().timeline().setPaused(false);
+			session().seek(40);
+		});
+		context.getInput().pressKey(ReplayedKeys.PAUSE);
+		context.waitTicks(2);
+		check(context, "pause", session -> session.timeline().isPaused());
+		context.getInput().pressKey(ReplayedKeys.FASTER);
+		check(context, "faster", session -> session.timeline().speed() == 2.0F);
+		context.getInput().pressKey(ReplayedKeys.SLOWER);
+		context.getInput().pressKey(ReplayedKeys.SLOWER);
+		check(context, "slower", session -> session.timeline().speed() == 0.5F);
+		double before = context.computeOnClient(client -> session().timeline().position());
+		context.getInput().pressKey(ReplayedKeys.SEEK_BACK);
+		check(context, "seek back", session -> session.timeline().position() <= before - 19);
+		context.getInput().pressKey(ReplayedKeys.NEXT_CAMERA);
+		check(context, "next camera", session -> session.cameraMode() == CameraMode.KILLER);
+		context.getInput().pressKey(ReplayedKeys.RESTART);
+		context.waitTicks(1);
+		check(context, "restart", session -> !session.timeline().isPaused() && session.timeline().position() < 5);
+
+		// Moving the mouse reveals the controls.
+		context.runOnClient(client -> session().timeline().setPaused(true));
+		context.getInput().setCursorPos(400, 300);
+		context.getInput().moveCursor(30, 5);
+		context.waitTicks(8);
+		context.takeScreenshot("controls");
+		System.out.println("[Replayed test] playback controls OK");
+
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitForScreen(DeathScreen.class);
+		respawn(context, "controls");
+		withConfig(context, config -> config.introAnimation = TransitionStyle.REWIND);
+	}
+
+	private static ReplaySession session() {
+		return ReplayedFabricClient.get().controller().session();
+	}
+
+	private static void check(ClientGameTestContext context, String what, java.util.function.Predicate<ReplaySession> condition) {
+		context.runOnClient(client -> {
+			if (!condition.test(session())) {
+				throw new AssertionError("control '" + what + "' had no effect: position=" + session().timeline().position()
+						+ " speed=" + session().timeline().speed() + " paused=" + session().timeline().isPaused()
+						+ " camera=" + session().cameraMode());
+			}
+		});
 	}
 
 	/** Without interaction, the replay plays to its end and the outro leads to the respawn screen. */

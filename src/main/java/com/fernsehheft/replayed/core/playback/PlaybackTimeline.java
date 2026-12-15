@@ -79,6 +79,21 @@ public final class PlaybackTimeline {
 		speed = SPEEDS[0];
 	}
 
+	/**
+	 * Steps to the next slower ({@code direction < 0}) or faster ({@code direction > 0}) entry of
+	 * {@link #SPEEDS}, stopping at the ends.
+	 */
+	public void stepSpeed(int direction) {
+		int current = 0;
+		for (int i = 0; i < SPEEDS.length; i++) {
+			if (Math.abs(SPEEDS[i] - speed) < Math.abs(SPEEDS[current] - speed)) {
+				current = i;
+			}
+		}
+		int next = Math.max(0, Math.min(SPEEDS.length - 1, current + Integer.signum(direction)));
+		speed = SPEEDS[next];
+	}
+
 	/** Jumps to the given frame position (clamped). */
 	public void seek(double framePosition) {
 		position = Math.max(0.0, Math.min(lastFrame(), framePosition));

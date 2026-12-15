@@ -1,5 +1,6 @@
 package com.fernsehheft.replayed.platform.fabric.screen;
 
+import com.fernsehheft.replayed.core.camera.CameraMode;
 import com.fernsehheft.replayed.core.config.ReplayMode;
 import com.fernsehheft.replayed.core.config.ReplayedConfig;
 import com.fernsehheft.replayed.core.config.TransitionStyle;
@@ -52,6 +53,8 @@ public class ReplayedConfigScreen extends OptionsSubScreen {
 						working.outroTicks, ReplayedConfigScreen::seconds, value -> working.outroTicks = value));
 
 		list.addHeader(Component.translatable("replayed.config.section.overlay"));
+		list.addSmall(enumOption("defaultCamera", Arrays.asList(CameraMode.values()), working.defaultCamera,
+				CameraMode::id, value -> working.defaultCamera = value));
 		list.addSmall(
 				booleanOption("cinematicBars", working.cinematicBars, value -> working.cinematicBars = value),
 				booleanOption("showDeathMessage", working.showDeathMessage, value -> working.showDeathMessage = value),

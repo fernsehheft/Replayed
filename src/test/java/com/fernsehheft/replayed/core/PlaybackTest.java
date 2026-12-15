@@ -2,6 +2,8 @@ package com.fernsehheft.replayed.core;
 
 import com.fernsehheft.replayed.core.camera.CameraMath;
 import com.fernsehheft.replayed.core.camera.CameraPose;
+import com.fernsehheft.replayed.core.camera.KillerCamera;
+import com.fernsehheft.replayed.core.camera.OrbitCamera;
 import com.fernsehheft.replayed.core.data.EntityInfo;
 import com.fernsehheft.replayed.core.data.EntityKind;
 import com.fernsehheft.replayed.core.data.StringPool;
@@ -53,6 +55,34 @@ class PlaybackTest {
 		assertEquals(2.0F, timeline.speed());
 		timeline.cycleSpeed();
 		assertEquals(0.25F, timeline.speed());
+	}
+
+	@Test
+	void speedStepsStopAtTheEnds() {
+		PlaybackTimeline timeline = new PlaybackTimeline(2);
+		timeline.stepSpeed(1);
+		assertEquals(2.0F, timeline.speed());
+		timeline.stepSpeed(1);
+		assertEquals(2.0F, timeline.speed());
+		timeline.stepSpeed(-1);
+		timeline.stepSpeed(-1);
+		timeline.stepSpeed(-1);
+		timeline.stepSpeed(-1);
+		assertEquals(0.25F, timeline.speed());
+	}
+
+	@Test
+	void orbitAndKillerCamerasLookAtTheirSubject() {
+		CameraPose pose = new CameraPose();
+		new OrbitCamera().update(0, 0, 0, 0, pose);
+		assertEquals(0.0, pose.x, 1.0E-9);
+		assertEquals(6.0, pose.z, 1.0E-9);
+		assertEquals(180.0F, Math.abs(pose.yaw), 1.0E-3F, "orbit camera on +Z looks back towards -Z");
+
+		// Killer east of the victim: camera further east, looking west (yaw 90).
+		new KillerCamera().update(10, 0, 0, 0, 0, 0, pose);
+		assertTrue(pose.x > 10.0);
+		assertEquals(90.0F, pose.yaw, 15.0F);
 	}
 
 	@Test

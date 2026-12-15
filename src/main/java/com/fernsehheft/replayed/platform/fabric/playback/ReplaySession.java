@@ -3,6 +3,8 @@ package com.fernsehheft.replayed.platform.fabric.playback;
 import com.fernsehheft.replayed.core.camera.CameraMode;
 import com.fernsehheft.replayed.core.camera.CameraPose;
 import com.fernsehheft.replayed.core.camera.ChaseCamera;
+import com.fernsehheft.replayed.core.camera.KillerCamera;
+import com.fernsehheft.replayed.core.camera.OrbitCamera;
 import com.fernsehheft.replayed.core.data.EntityInfo;
 import com.fernsehheft.replayed.core.data.StringPool;
 import com.fernsehheft.replayed.core.data.TickFrame;
@@ -68,7 +70,10 @@ public final class ReplaySession {
 	private final Entity camera;
 	private final CameraPose cameraPose = new CameraPose();
 	private final ChaseCamera chaseCamera = new ChaseCamera();
+	private final KillerCamera killerCamera = new KillerCamera();
+	private final OrbitCamera orbitCamera = new OrbitCamera();
 	private CameraMode cameraMode;
+	private CameraMode effectiveCameraMode;
 
 	private final CameraType previousCameraType;
 	private final boolean previousHideGui;
@@ -82,6 +87,7 @@ public final class ReplaySession {
 		this.replay = replay;
 		this.timeline = new PlaybackTimeline(replay.frameCount());
 		this.cameraMode = cameraMode;
+		this.effectiveCameraMode = cameraMode;
 		this.trackedDataUsable = replay.metadata().dataVersion() == SharedConstants.getCurrentVersion().dataVersion().version();
 		this.camera = EntityType.MARKER.create(level, EntitySpawnReason.LOAD);
 		this.previousCameraType = client.options.getCameraType();
@@ -202,14 +208,27 @@ public final class ReplaySession {
 		return cameraMode;
 	}
 
+	/**
+	 * The camera that is actually used right now. Differs from {@link #cameraMode()} when the killer
+	 * camera has nobody to follow (no killer, or the killer is not in the recording at this moment).
+	 */
+	public CameraMode effectiveCameraMode() {
+		return effectiveCameraMode;
+	}
+
 	public void setCameraMode(CameraMode cameraMode) {
 		this.cameraMode = cameraMode;
-		chaseCamera.reset();
+		resetCameras();
 		updateCamera(true);
 	}
 
-	private void resetAnimationState() {
+	private void resetCameras() {
 		chaseCamera.reset();
+		killerCamera.reset();
+	}
+
+	private void resetAnimationState() {
+		resetCameras();
 		for (Ghost ghost : ghosts.values()) {
 			ghost.deathTime = 0;
 		}
@@ -388,9 +407,38 @@ public final class ReplaySession {
 		double eyeY = subject.getY() + subject.getEyeHeight();
 		double eyeZ = subject.getZ();
 
-		// Only the chase camera exists so far; the other modes fall back to it.
-		chaseCamera.update(eyeX, eyeY, eyeZ, subject.getYHeadRot(), subject.getXRot(), cameraPose);
-		clipToWorld(eyeX, eyeY, eyeZ, cameraPose);
+		Ghost killer = ghosts.get(replay.death().killCamTarget());
+		CameraMode mode = cameraMode == CameraMode.KILLER && killer == null ? CameraMode.CHASE : cameraMode;
+		if (mode != effectiveCameraMode) {
+			// Switching between cameras (also by fallback) must not glide across the scene.
+			resetCameras();
+			snap = true;
+			effectiveCameraMode = mode;
+		}
+
+		// Looking through the recorded player's eyes: their own head would block the view.
+		GhostRegistry.setHiddenGhost(mode == CameraMode.FIRST_PERSON ? subject : null);
+
+		switch (mode) {
+			case FIRST_PERSON -> cameraPose.set(eyeX, eyeY, eyeZ, subject.getYHeadRot(), subject.getXRot());
+			case KILLER -> {
+				Entity attacker = killer.entity;
+				killerCamera.update(attacker.getX(), attacker.getY() + attacker.getEyeHeight(), attacker.getZ(),
+						eyeX, eyeY, eyeZ, cameraPose);
+				clipToWorld(attacker.getX(), attacker.getY() + attacker.getEyeHeight(), attacker.getZ(), cameraPose);
+			}
+			case ORBIT -> {
+				double centerX = replay.death().x();
+				double centerY = replay.death().y();
+				double centerZ = replay.death().z();
+				orbitCamera.update(centerX, centerY, centerZ, timeline.position(), cameraPose);
+				clipToWorld(centerX, centerY + 1.0, centerZ, cameraPose);
+			}
+			default -> {
+				chaseCamera.update(eyeX, eyeY, eyeZ, subject.getYHeadRot(), subject.getXRot(), cameraPose);
+				clipToWorld(eyeX, eyeY, eyeZ, cameraPose);
+			}
+		}
 
 		camera.setOldPosAndRot();
 		camera.setPos(cameraPose.x, cameraPose.y, cameraPose.z);

@@ -8,6 +8,7 @@ import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.command.ReplayedCommands;
 import com.fernsehheft.replayed.platform.fabric.config.ConfigStore;
 import com.fernsehheft.replayed.platform.fabric.death.DeathTracker;
+import com.fernsehheft.replayed.platform.fabric.input.ReplayedKeys;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplayController;
 import com.fernsehheft.replayed.platform.fabric.record.FrameCapture;
 import net.fabricmc.api.ClientModInitializer;
@@ -55,6 +56,7 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 		deathTracker = new DeathTracker(recorder);
 		controller = new ReplayController();
 
+		ReplayedKeys.init();
 		ClientTickEvents.END_CLIENT_TICK.register(this::onEndTick);
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> resetRecording());
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {

@@ -1,0 +1,37 @@
+package com.fernsehheft.replayed.platform.fabric.input;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * Replay keys. They appear in the vanilla Controls menu under "Replayed" and can be rebound there.
+ *
+ * <p>A replay runs inside a screen, where vanilla does not process key mappings, so the replay
+ * screen checks them itself with {@link KeyMapping#matches}.
+ */
+public final class ReplayedKeys {
+	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("replayed", "replay"));
+
+	public static final KeyMapping PAUSE = register("pause", GLFW.GLFW_KEY_P);
+	public static final KeyMapping RESTART = register("restart", GLFW.GLFW_KEY_R);
+	public static final KeyMapping SEEK_BACK = register("seek_back", GLFW.GLFW_KEY_LEFT);
+	public static final KeyMapping SEEK_FORWARD = register("seek_forward", GLFW.GLFW_KEY_RIGHT);
+	public static final KeyMapping SLOWER = register("slower", GLFW.GLFW_KEY_DOWN);
+	public static final KeyMapping FASTER = register("faster", GLFW.GLFW_KEY_UP);
+	public static final KeyMapping NEXT_CAMERA = register("next_camera", GLFW.GLFW_KEY_C);
+
+	private ReplayedKeys() {
+	}
+
+	/** Forces class loading, which registers all keys. Call once during client initialization. */
+	public static void init() {
+	}
+
+	private static KeyMapping register(String name, int key) {
+		return KeyBindingHelper.registerKeyBinding(
+				new KeyMapping("key.replayed." + name, InputConstants.Type.KEYSYM, key, CATEGORY));
+	}
+}

@@ -5,8 +5,9 @@ seconds of gameplay. Every time you die, you can watch a replay of those seconds
 mobs, other players, lava, fire, drowning, fall damage, the void, explosions, starvation,
 suffocation, `/kill`, projectiles and everything else.
 
-> Status: early development (v0.1). Recording, death detection, playback with a chase camera,
-> intro/outro animations, death screen integration and the settings screen are done.
+> Status: early development (v0.1). Recording, death detection, playback with four camera modes
+> and playback controls, intro/outro animations, death screen integration and the settings screen
+> are done.
 > See the [roadmap](#roadmap).
 
 | Rewind intro | Replay at the moment of death | Settings |
@@ -24,7 +25,13 @@ suffocation, `/kill`, projectiles and everything else.
 - **Replay with real-looking entities**: recorded entities are rebuilt as client-only "ghost"
   entities: players with their real skins and armor, mobs with their variants, projectiles and items.
   Nothing is ever spawned on the server.
-- **Detached camera**: the replay is watched through a client-side camera entity; the player never moves.
+- **Four cameras**, switchable during the replay: first person (through the recorded eyes), chase
+  (behind you), killer (over the shoulder of whatever killed you, looking at you; falls back to the
+  chase camera when there is no killer) and orbit (circles the death location). All of them use a
+  client-side camera entity; the player never moves.
+- **Playback controls**: pause, restart, speed (0.25x, 0.5x, 1x, 2x), seeking and a timeline you
+  can click and drag. The controls are hidden while the replay plays and fade in when you move
+  the mouse, like in a video player.
 - **Clean overlay**: optional cinematic bars, the vanilla death message and a small time display
   in the bottom right corner. Nothing else.
 - **Animations**: an intro between the death and the replay (Rewind, Fade, Flash, Blink or none)
@@ -37,6 +44,19 @@ suffocation, `/kill`, projectiles and everything else.
 - **Settings screen** with all options, available through [Mod Menu](https://modrinth.com/mod/modmenu)
   or `/replayed config`. Stored in `config/replayed.json`.
 - **Client only**: works in singleplayer and on any server, no server-side mod needed.
+
+### Keys during a replay
+
+All keys can be changed in Options > Controls > Key Binds under "Replayed".
+
+| Key          | Action                         |
+|--------------|--------------------------------|
+| `P`          | Pause / resume                 |
+| `R`          | Restart                        |
+| `←` / `→`    | One second back / forward      |
+| `↓` / `↑`    | Slower / faster                |
+| `C`          | Next camera                    |
+| `Esc`        | Skip to the outro, again to leave |
 
 ### Commands
 
@@ -58,8 +78,8 @@ suffocation, `/kill`, projectiles and everything else.
 
 1. ~~Project setup, core/platform split, ring buffer recording~~
 2. ~~Death detection for all causes, playback with ghost entities, chase camera~~
-3. All camera modes (first person, chase, killer, orbit) and playback controls
-   (pause, speed, restart, scrubbing)
+3. ~~All camera modes (first person, chase, killer, orbit) and playback controls
+   (pause, speed, restart, scrubbing)~~
 4. ~~Death screen integration (`AUTO` / `BUTTON` / `OFF`)~~, intro and outro animations
 5. Saving replays to disk and a replay browser
 6. ~~JSON config and Mod Menu integration~~, polish
@@ -98,6 +118,7 @@ com.fernsehheft.replayed
     ├── screen            replay overlay, transitions, settings screen
     ├── config            JSON config file
     ├── compat            Mod Menu integration
+    ├── input             rebindable replay keys
     ├── command           /replayed
     └── mixin             packet hooks, rendering and skin hooks
 ```

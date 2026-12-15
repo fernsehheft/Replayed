@@ -74,6 +74,22 @@ public final class ReplaySequence {
 		}
 	}
 
+	/**
+	 * Returns from the short hold at the end back to playing, for example after the viewer scrubbed
+	 * back or restarted the replay.
+	 */
+	public void resumePlaying() {
+		if (phase == Phase.END_HOLD) {
+			phase = Phase.PLAYING;
+			ticksInPhase = 0;
+		}
+	}
+
+	/** Whether the viewer may control playback (pause, seek, camera) in the current phase. */
+	public boolean acceptsControls() {
+		return phase == Phase.PLAYING || phase == Phase.END_HOLD;
+	}
+
 	/** Ends the sequence immediately. */
 	public void finish() {
 		phase = Phase.DONE;
