@@ -10,6 +10,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.Component;
@@ -54,9 +56,9 @@ public class ReplayedConfigScreen extends OptionsSubScreen {
 						working.outroTicks, ReplayedConfigScreen::seconds, value -> working.outroTicks = value));
 
 		list.addHeader(Component.translatable("replayed.config.section.overlay"));
-		list.addSmall(enumOption("defaultCamera", Arrays.asList(CameraMode.values()), working.defaultCamera,
-				CameraMode::id, value -> working.defaultCamera = value));
 		list.addSmall(
+				enumOption("defaultCamera", Arrays.asList(CameraMode.values()), working.defaultCamera,
+						CameraMode::id, value -> working.defaultCamera = value),
 				booleanOption("cinematicBars", working.cinematicBars, value -> working.cinematicBars = value),
 				booleanOption("showDeathMessage", working.showDeathMessage, value -> working.showDeathMessage = value),
 				booleanOption("showTime", working.showTime, value -> working.showTime = value));
@@ -69,10 +71,15 @@ public class ReplayedConfigScreen extends OptionsSubScreen {
 				intOption("entityRadius", ReplayedConfig.MIN_ENTITY_RADIUS, ReplayedConfig.MAX_ENTITY_RADIUS,
 						working.entityRadius, value -> Component.translatable("replayed.config.unit.blocks", value),
 						value -> working.entityRadius = value),
-				booleanOption("recordItems", working.recordItems, value -> working.recordItems = value),
-				booleanOption("autoSave", working.autoSave, value -> working.autoSave = value));
-		list.addSmall(Button.builder(Component.translatable("replayed.config.browser"),
-				button -> minecraft.setScreen(new ReplayBrowserScreen(this))).build(), null);
+				booleanOption("recordItems", working.recordItems, value -> working.recordItems = value));
+
+		list.addHeader(Component.translatable("replayed.config.section.saving"));
+		list.addSmall(
+				CycleButton.onOffBuilder(working.autoSave)
+						.withTooltip(value -> Tooltip.create(Component.translatable("replayed.config.autoSave.tooltip")))
+						.create(Component.translatable("replayed.config.autoSave"), (button, value) -> working.autoSave = value),
+				Button.builder(Component.translatable("replayed.config.browser"),
+						button -> minecraft.setScreen(new ReplayBrowserScreen(this))).build());
 	}
 
 	@Override

@@ -20,7 +20,12 @@ public abstract class ClientPacketListenerMixin {
 	/** Sent by the server for every damage an entity takes, including the final, lethal one. */
 	@Inject(method = "handleDamageEvent", at = @At("TAIL"))
 	private void replayed$onDamageEvent(ClientboundDamageEventPacket packet, CallbackInfo ci) {
-		ReplayedFabricClient.get().deathTracker().onDamageEvent(packet);
+		// An exception escaping a packet handler would disconnect the player, so it is contained here.
+		try {
+			ReplayedFabricClient.get().deathTracker().onDamageEvent(packet);
+		} catch (RuntimeException e) {
+			ReplayedFabricClient.reportError("damage tracking", e);
+		}
 	}
 
 	/**
@@ -29,6 +34,10 @@ public abstract class ClientPacketListenerMixin {
 	 */
 	@Inject(method = "handlePlayerCombatKill", at = @At("TAIL"))
 	private void replayed$onPlayerCombatKill(ClientboundPlayerCombatKillPacket packet, CallbackInfo ci) {
-		ReplayedFabricClient.get().deathTracker().onCombatKill(packet);
+		try {
+			ReplayedFabricClient.get().deathTracker().onCombatKill(packet);
+		} catch (RuntimeException e) {
+			ReplayedFabricClient.reportError("death detection", e);
+		}
 	}
 }

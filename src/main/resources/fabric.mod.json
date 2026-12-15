@@ -13,6 +13,7 @@
 		"issues": "https://github.com/fernsehheft/replayed/issues"
 	},
 	"license": "MIT",
+	"icon": "assets/replayed/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": [

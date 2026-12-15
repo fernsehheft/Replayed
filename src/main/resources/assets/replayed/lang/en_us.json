@@ -7,7 +7,7 @@
 	"replayed.message.wrong_dimension": "This replay was recorded in another dimension and can't be shown here.",
 	"replayed.config.title": "Replayed Settings",
 	"replayed.config.section.sequence": "After Death",
-	"replayed.config.section.overlay": "Replay Overlay",
+	"replayed.config.section.overlay": "Replay",
 	"replayed.config.section.recording": "Recording",
 	"replayed.config.unit.seconds": "%s s",
 	"replayed.config.unit.blocks": "%s blocks",
@@ -91,5 +91,6 @@
 	"replayed.browser.error": "Error: %s",
 	"replayed.browser.rename.title": "Rename Replay",
 	"replayed.browser.delete.title": "Delete this replay?",
-	"replayed.browser.delete.message": "\"%s\" will be deleted permanently."
+	"replayed.browser.delete.message": "\"%s\" will be deleted permanently.",
+	"replayed.config.section.saving": "Saving"
 }

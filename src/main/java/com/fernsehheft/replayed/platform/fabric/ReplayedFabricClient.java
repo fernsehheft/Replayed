@@ -22,6 +22,9 @@ import net.minecraft.client.gui.screens.DeathScreen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Fabric entry point. Wires the loader-independent core (recording, replays, playback timeline) to
  * Fabric events and Minecraft's client.
@@ -35,6 +38,8 @@ import org.slf4j.LoggerFactory;
  */
 public final class ReplayedFabricClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(ReplayedCore.MOD_NAME);
+
+	private static final Set<String> REPORTED_AREAS = ConcurrentHashMap.newKeySet();
 
 	private static ReplayedFabricClient instance;
 
@@ -73,14 +78,32 @@ public final class ReplayedFabricClient implements ClientModInitializer {
 
 	private void onEndTick(Minecraft client) {
 		if (client.level != null && client.player != null && !client.isPaused()) {
-			deathTracker.tick(client);
-			capture.capture(client, config.entityRadius, config.recordItems, deathTracker::isOfInterest);
+			try {
+				deathTracker.tick(client);
+				capture.capture(client, config.entityRadius, config.recordItems, deathTracker::isOfInterest);
+			} catch (RuntimeException e) {
+				// Never let a recording problem crash the game: start over with an empty buffer.
+				reportError("recording", e);
+				recorder.reset();
+			}
 		}
 		controller.tick(client);
 		while (ReplayedKeys.OPEN_BROWSER.consumeClick()) {
 			if (client.screen == null) {
 				client.setScreen(new ReplayBrowserScreen(null));
 			}
+		}
+	}
+
+	/**
+	 * Logs an unexpected error. The full stack trace is logged the first time per area, later
+	 * occurrences only as a single line, so a recurring problem can not flood the log.
+	 */
+	public static void reportError(String area, Throwable error) {
+		if (REPORTED_AREAS.add(area)) {
+			LOGGER.error("Unexpected error in {}; Replayed keeps running without it", area, error);
+		} else {
+			LOGGER.warn("Unexpected error in {} again: {}", area, error.toString());
 		}
 	}
 

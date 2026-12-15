@@ -31,8 +31,10 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +54,15 @@ public final class FrameCapture {
 			EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
 	};
 
+	/**
+	 * Upper limit of recorded entities per tick, not counting the player and recent attackers.
+	 * Protects against mob farms and item piles: beyond this, only the nearest entities are kept.
+	 */
+	public static final int MAX_ENTITIES_PER_FRAME = 256;
+
 	private final ReplayRecorder recorder;
+	/** Reused every tick to collect entities in range without allocating a new list. */
+	private final List<Entity> candidates = new ArrayList<>();
 	private final Map<Item, Integer> itemIds = new IdentityHashMap<>();
 	private final Map<Block, Integer> blockIds = new IdentityHashMap<>();
 	private final Map<Fluid, Integer> fluidIds = new IdentityHashMap<>();
@@ -86,19 +96,33 @@ public final class FrameCapture {
 			captureContext(level, player, frame);
 			writeEntity(client, frame, player);
 			double radiusSq = radius * radius;
+			candidates.clear();
 			for (Entity entity : level.entitiesForRendering()) {
 				if (entity == player || !ReplayableEntities.isReplayable(entity)
 						|| GhostRegistry.isGhost(entity)) {
 					continue;
 				}
+				if (ofInterest.test(entity.getId())) {
+					// Whatever hurt the player is always recorded, at any distance and beyond the limit.
+					writeEntity(client, frame, entity);
+					continue;
+				}
 				if (!recordItems && ReplayableEntities.kindOf(entity) == EntityKind.OTHER) {
 					continue;
 				}
-				if (entity.distanceToSqr(player) > radiusSq && !ofInterest.test(entity.getId())) {
-					continue;
+				if (entity.distanceToSqr(player) <= radiusSq) {
+					candidates.add(entity);
 				}
-				writeEntity(client, frame, entity);
 			}
+			if (candidates.size() > MAX_ENTITIES_PER_FRAME) {
+				// Rare crowded case: keep the nearest ones.
+				candidates.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(player)));
+			}
+			int limit = Math.min(candidates.size(), MAX_ENTITIES_PER_FRAME);
+			for (int i = 0; i < limit; i++) {
+				writeEntity(client, frame, candidates.get(i));
+			}
+			candidates.clear();
 		} finally {
 			recorder.endFrame();
 		}

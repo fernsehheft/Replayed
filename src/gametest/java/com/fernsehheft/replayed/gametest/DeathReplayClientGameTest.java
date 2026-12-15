@@ -8,7 +8,9 @@ import com.fernsehheft.replayed.core.death.DeathCause;
 import com.fernsehheft.replayed.core.replay.Replay;
 import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
 import com.fernsehheft.replayed.platform.fabric.input.ReplayedKeys;
+import com.fernsehheft.replayed.platform.fabric.playback.GhostRegistry;
 import com.fernsehheft.replayed.platform.fabric.playback.ReplaySession;
+import com.fernsehheft.replayed.platform.fabric.record.FrameCapture;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayBrowserScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayScreen;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayedConfigScreen;
@@ -71,6 +73,7 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 			playsToTheEndAndReturns(context, server);
 			buttonModeShowsRewatchButton(context, server);
 			autoSaveAndBrowser(context, server);
+			crowdedScene(context, server);
 		}
 	}
 
@@ -257,6 +260,57 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(ReplayBrowserScreen.class);
 		context.setScreen(() -> null);
 		System.out.println("[Replayed test] browser OK");
+	}
+
+	/** Hundreds of entities around the player: recording stays within its limit, the replay still plays. */
+	private void crowdedScene(ClientGameTestContext context, TestServerContext server) {
+		String[] commands = new String[402];
+		for (int i = 0; i < 400; i++) {
+			commands[i] = "execute at @p run summon chicken ~" + (i % 20 - 10) + " ~ ~" + (i / 20 - 10) + " {NoAI:1b}";
+		}
+		commands[400] = "WAIT";
+		commands[401] = "kill @p";
+		Replay replay = die(context, server, commands);
+		context.waitFor(client -> client.screen instanceof ReplayScreen, 40);
+		context.waitTicks(45);
+		context.runOnClient(client -> {
+			session().seek(Math.max(0, session().replay().deathFrame() - 2));
+			session().timeline().setPaused(true);
+		});
+		context.waitTicks(4);
+		context.takeScreenshot("crowded");
+		int ghosts = context.computeOnClient(client -> {
+			int count = 0;
+			for (net.minecraft.world.entity.Entity entity : client.level.entitiesForRendering()) {
+				if (GhostRegistry.isGhost(entity)) {
+					count++;
+				}
+			}
+			return count;
+		});
+		if (ghosts < 200) {
+			throw new AssertionError("expected hundreds of ghosts in the crowded replay, found " + ghosts);
+		}
+		int max = 0;
+		for (int i = 0; i < replay.frameCount(); i++) {
+			max = Math.max(max, replay.frame(i).count);
+		}
+		// Player + capped entities (attackers would come on top, there are none here).
+		if (max > FrameCapture.MAX_ENTITIES_PER_FRAME + 1) {
+			throw new AssertionError("frame holds " + max + " entities, limit is " + FrameCapture.MAX_ENTITIES_PER_FRAME);
+		}
+		context.runOnClient(client -> {
+			if (!ReplayedFabricClient.get().controller().isPlaying()) {
+				throw new AssertionError("crowded replay is not playing");
+			}
+		});
+		System.out.println("[Replayed test] crowded scene OK: max " + max + " entities per frame, " + ghosts + " ghosts shown");
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.waitForScreen(DeathScreen.class);
+		respawn(context, "crowded");
+		server.runCommand("kill @e[type=chicken]");
 	}
 
 	private static int savedReplayCount(ClientGameTestContext context) {

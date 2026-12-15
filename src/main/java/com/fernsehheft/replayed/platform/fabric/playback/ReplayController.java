@@ -2,6 +2,7 @@ package com.fernsehheft.replayed.platform.fabric.playback;
 
 import com.fernsehheft.replayed.core.camera.CameraMode;
 import com.fernsehheft.replayed.core.replay.Replay;
+import com.fernsehheft.replayed.platform.fabric.ReplayedFabricClient;
 import com.fernsehheft.replayed.platform.fabric.screen.ReplayScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -51,7 +52,13 @@ public final class ReplayController {
 			client.setScreen(new ReplayScreen(this, replay, returnScreen, pendingAnyDimension));
 		}
 		if (session != null) {
-			session.tick();
+			try {
+				session.tick();
+			} catch (RuntimeException e) {
+				// Stop the replay instead of crashing; the replay screen then returns to the respawn screen.
+				ReplayedFabricClient.reportError("replay playback", e);
+				session.stop();
+			}
 			if (!session.isRunning()) {
 				// The world was left or the player entity disappeared; the screen notices this too.
 				session = null;

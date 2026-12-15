@@ -93,7 +93,13 @@ public class ReplayScreen extends Screen {
 		// A paused replay never ends by itself: the viewer is looking at something.
 		boolean playbackFinished = session != null && session.timeline().isFinished() && !session.timeline().isPaused();
 		sequence.tick(playbackFinished);
-		syncSessionWithPhase(before);
+		try {
+			syncSessionWithPhase(before);
+		} catch (RuntimeException e) {
+			ReplayedFabricClient.reportError("replay sequence", e);
+			finish();
+			return;
+		}
 		if (!finished && sequence.phase() == Phase.DONE) {
 			finish();
 		}
@@ -140,10 +146,16 @@ public class ReplayScreen extends Screen {
 		float partial = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		Phase phase = sequence.phase();
 
-		if (!sequence.showsReplay()) {
-			renderUnderlay(graphics, mouseX, mouseY, delta);
-		} else {
-			renderOverlay(graphics, phase, partial);
+		try {
+			if (!sequence.showsReplay()) {
+				renderUnderlay(graphics, mouseX, mouseY, delta);
+			} else {
+				renderOverlay(graphics, phase, partial);
+			}
+		} catch (RuntimeException e) {
+			// Drawing the overlay must never crash the game; leave the replay on the next tick.
+			ReplayedFabricClient.reportError("replay overlay", e);
+			failed = true;
 		}
 
 		graphics.nextStratum();

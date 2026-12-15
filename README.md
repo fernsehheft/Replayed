@@ -1,3 +1,5 @@
+<img src="src/main/resources/assets/replayed/icon.png" alt="Replayed icon" width="96" align="right">
+
 # Replayed
 
 **Watch how you died.** Replayed is a client-side Minecraft mod that keeps recording the last
@@ -5,10 +7,8 @@ seconds of gameplay. Every time you die, you can watch a replay of those seconds
 mobs, other players, lava, fire, drowning, fall damage, the void, explosions, starvation,
 suffocation, `/kill`, projectiles and everything else.
 
-> Status: early development. Recording, death detection, playback with four camera modes and
-> playback controls, intro/outro animations, death screen integration, saving with a replay
-> browser and the settings screen are done.
-> See the [roadmap](#roadmap).
+> Status: all six milestones of the first version are done. Next up are more loaders and
+> Minecraft versions, see the [roadmap](#roadmap).
 
 | Rewind intro | Replay at the moment of death | Settings |
 |---|---|---|
@@ -47,6 +47,9 @@ suffocation, `/kill`, projectiles and everything else.
 - **Replay browser**: lists saved replays with their death message, world, length and date;
   play, rename and delete them or open the folder. Saved replays are shown in the world you are
   in, at the recorded coordinates; the browser tells you when the surroundings will not match.
+- **Robust**: errors inside the mod are logged and end the replay cleanly instead of crashing the
+  game or disconnecting you; very crowded scenes (mob farms, item piles) are limited to the 256
+  nearest entities per tick, plus whatever hurt you.
 - **Settings screen** with all options, available through [Mod Menu](https://modrinth.com/mod/modmenu)
   or `/replayed config`. Stored in `config/replayed.json`.
 - **Client only**: works in singleplayer and on any server, no server-side mod needed.
@@ -90,9 +93,20 @@ All keys can be changed in Options > Controls > Key Binds under "Replayed".
    (pause, speed, restart, scrubbing)~~
 4. ~~Death screen integration (`AUTO` / `BUTTON` / `OFF`)~~, intro and outro animations
 5. ~~Saving replays to disk and a replay browser~~
-6. ~~JSON config and Mod Menu integration~~, polish
+6. ~~JSON config and Mod Menu integration, polish~~
 
 Later: NeoForge and Forge ports and more Minecraft versions (1.20.x, other 1.21.x, 26.x).
+
+## Known limitations
+
+- The world around the death is shown as it is now, not as it was: blocks that changed during the
+  last seconds (an explosion crater, placed or broken blocks) already look changed in the replay.
+- Static entities such as paintings, item frames, boats and minecarts are not recorded; they stay
+  visible as part of the live world. Falling blocks are not recorded either.
+- Saved replays are played at their recorded coordinates in the world you are in. Watch them where
+  they were recorded to see the right surroundings.
+- With the `doImmediateRespawn` game rule there is no death screen, so the replay does not start by
+  itself; use `/replayed play` or the replay browser.
 
 ## Building
 
