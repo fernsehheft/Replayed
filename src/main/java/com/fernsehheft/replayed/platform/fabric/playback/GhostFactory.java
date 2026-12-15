@@ -20,7 +20,9 @@ import net.minecraft.world.entity.player.PlayerSkin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -32,6 +34,7 @@ import java.util.function.Supplier;
  */
 final class GhostFactory {
 	private static final Logger LOGGER = LoggerFactory.getLogger("Replayed");
+	private static final Set<String> REPORTED_TYPES = ConcurrentHashMap.newKeySet();
 
 	private GhostFactory() {
 	}
@@ -56,7 +59,11 @@ final class GhostFactory {
 				entity.setUUID(UUID.randomUUID());
 			}
 		} catch (RuntimeException e) {
-			LOGGER.debug("Could not create ghost for {}", info.typeId(), e);
+			// Usually another mod that does not expect client-only entities. Logged once per type, with
+			// the stack trace, so the cause can be found in latest.log.
+			if (REPORTED_TYPES.add(info.typeId())) {
+				LOGGER.warn("Could not show {} ({}) in the replay", info.name(), info.typeId(), e);
+			}
 			return null;
 		}
 		entity.setId(GhostRegistry.nextGhostId());

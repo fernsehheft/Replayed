@@ -38,6 +38,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Arrays;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -56,6 +59,8 @@ import java.util.Set;
  * ticks at any playback speed.
  */
 public final class ReplaySession {
+	private static final Logger LOGGER = LoggerFactory.getLogger("Replayed");
+
 	private final Minecraft client;
 	private final ClientLevel level;
 	private final Replay replay;
@@ -79,6 +84,7 @@ public final class ReplaySession {
 	private final CameraType previousCameraType;
 	private final boolean previousHideGui;
 	private boolean running;
+	private boolean warnedMissingPlayer;
 	/** Set by {@link #scrubTo}; the following tick must not overwrite the interpolation start. */
 	private boolean scrubbed;
 
@@ -163,8 +169,13 @@ public final class ReplaySession {
 		GhostRegistry.setReplayActive(true);
 		client.options.setCameraType(CameraType.FIRST_PERSON);
 		client.options.hideGui = true;
+		// Start at the place of death: a camera left at 0 0 0 would look at solid stone.
+		camera.snapTo(replay.death().x(), replay.death().y() + 1.62, replay.death().z(), 0.0F, 20.0F);
 		applyFrame(true, false);
 		client.setCameraEntity(camera);
+		LOGGER.info("Replay started: {} frames, {} recorded entities, {} shown, recorded player shown: {}, camera {} at {}",
+				replay.frameCount(), replay.entities().size(), ghosts.size(), ghosts.containsKey(replay.localPlayerId()),
+				effectiveCameraMode, camera.position());
 	}
 
 	/** Advances playback by one client tick. */
@@ -307,11 +318,28 @@ public final class ReplaySession {
 				created = true;
 			}
 			applySample(ghost, snap || created, advanced);
-			if (created) {
-				level.addEntity(ghost.entity);
+			if (created && !addToLevel(id, info, ghost)) {
+				continue;
 			}
 		}
 		updateCamera(snap);
+	}
+
+	/**
+	 * Adds a new ghost to the level. Other mods may react to new entities and fail on a client-only
+	 * one; then only this entity is left out instead of the whole replay.
+	 */
+	private boolean addToLevel(int id, EntityInfo info, Ghost ghost) {
+		try {
+			level.addEntity(ghost.entity);
+			return true;
+		} catch (RuntimeException e) {
+			LOGGER.warn("Could not show {} ({}) in the replay", info.name(), info.typeId(), e);
+			GhostRegistry.unregister(ghost.entity);
+			ghosts.remove(id);
+			failedGhosts.add(id);
+			return false;
+		}
 	}
 
 	private void applySample(Ghost ghost, boolean snap, boolean advanced) {
@@ -441,16 +469,23 @@ public final class ReplaySession {
 
 	private void updateCamera(boolean snap) {
 		Ghost target = ghosts.get(replay.localPlayerId());
-		if (target == null) {
-			return;
-		}
-		Entity subject = target.entity;
-		double eyeX = subject.getX();
-		double eyeY = subject.getY() + subject.getEyeHeight();
-		double eyeZ = subject.getZ();
+		Entity subject = target == null ? null : target.entity;
+		double eyeX = subject == null ? replay.death().x() : subject.getX();
+		double eyeY = subject == null ? replay.death().y() + 1.62 : subject.getY() + subject.getEyeHeight();
+		double eyeZ = subject == null ? replay.death().z() : subject.getZ();
 
 		Ghost killer = ghosts.get(replay.death().killCamTarget());
 		CameraMode mode = cameraMode == CameraMode.KILLER && killer == null ? CameraMode.CHASE : cameraMode;
+		if (subject == null && mode != CameraMode.KILLER) {
+			// The recorded player can not be shown right now (for example because another mod
+			// prevents the copy from being created). Circle the place of death instead, so the world
+			// and everything else in the replay stay visible.
+			if (!warnedMissingPlayer) {
+				warnedMissingPlayer = true;
+				LOGGER.warn("Replay: the recorded player could not be shown; using the orbit camera instead");
+			}
+			mode = CameraMode.ORBIT;
+		}
 		if (mode != effectiveCameraMode) {
 			// Switching between cameras (also by fallback) must not glide across the scene.
 			resetCameras();

@@ -18,6 +18,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -38,14 +39,22 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 	private int nextX;
 	/** Set whenever a vanilla death screen is drawn; used to check that the replay comes first. */
 	private static volatile boolean deathScreenRendered;
+	/** Simulates another mod that breaks when a client-only player copy is added to the world. */
+	private static volatile boolean breakPlayerGhosts;
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+			if (breakPlayerGhosts && entity instanceof net.minecraft.client.player.RemotePlayer && entity.getId() < 0) {
+				throw new IllegalStateException("simulated incompatible mod");
+			}
+		});
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			if (screen instanceof DeathScreen) {
 				ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, delta) -> deathScreenRendered = true);
 			}
 		});
+		normalWorld(context);
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getClientWorld().waitForChunksRender();
 			TestServerContext server = singleplayer.getServer();
@@ -86,6 +95,81 @@ public class DeathReplayClientGameTest implements FabricClientGameTest {
 			serverMovesPlayerAway(context, server);
 		}
 		watchFromMainMenu(context);
+	}
+
+	/**
+	 * A normal (not flat) world, like players actually use. Flat test worlds hide camera bugs: an
+	 * unplaced camera at 0 0 0 sees open sky there, but solid stone in a normal world.
+	 */
+	private void normalWorld(ClientGameTestContext context) {
+		try (TestSingleplayerContext singleplayer = context.worldBuilder().setUseConsistentSettings(false).create()) {
+			singleplayer.getClientWorld().waitForChunksRender();
+			TestServerContext server = singleplayer.getServer();
+			server.runCommand("difficulty normal");
+			server.runCommand("time set day");
+			context.waitTicks(100);
+			deathScreenRendered = false;
+			Replay before = context.computeOnClient(client -> ReplayedFabricClient.get().recorder().lastReplay());
+			server.runCommand("execute at @p run summon zombie ~3 ~ ~ {NoAI:1b}");
+			context.waitTicks(40);
+			server.runCommand("execute as @p run damage @s 1000 minecraft:mob_attack by @e[type=zombie,limit=1,sort=nearest]");
+			context.waitFor(client -> ReplayedFabricClient.get().recorder().lastReplay() != before, 200);
+			context.waitFor(client -> client.screen instanceof ReplayScreen, 60);
+			context.waitTicks(50);
+			context.takeScreenshot("normal-world-replay");
+			context.runOnClient(client -> {
+				ReplaySession session = session();
+				if (session == null) {
+					throw new AssertionError("no replay session in a normal world");
+				}
+				Replay replay = session.replay();
+				var camera = client.getCameraEntity();
+				double distance = Math.sqrt(camera.distanceToSqr(replay.death().x(), replay.death().y(), replay.death().z()));
+				System.out.println("[Replayed test] normal world: camera at " + camera.position() + ", death at "
+						+ replay.death().x() + " " + replay.death().y() + " " + replay.death().z() + ", distance " + distance
+						+ ", local player id " + replay.localPlayerId() + ", entities " + replay.entities().keySet()
+						+ ", frame0 ids " + java.util.Arrays.toString(java.util.Arrays.copyOf(replay.frame(0).entityId, replay.frame(0).count)));
+				if (distance > 12.0) {
+					throw new AssertionError("replay camera is " + distance + " blocks away from the death");
+				}
+			});
+			context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+			context.waitTicks(2);
+			context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+			context.waitForScreen(DeathScreen.class);
+			respawn(context, "normal world");
+			System.out.println("[Replayed test] normal world OK");
+
+			// Another mod prevents the player copy: the world and the killer must stay visible.
+			breakPlayerGhosts = true;
+			Replay previous = context.computeOnClient(client -> ReplayedFabricClient.get().recorder().lastReplay());
+			context.waitTicks(60);
+			server.runCommand("execute at @p run summon zombie ~3 ~ ~ {NoAI:1b}");
+			context.waitTicks(40);
+			server.runCommand("execute as @p run damage @s 1000 minecraft:mob_attack by @e[type=zombie,limit=1,sort=nearest]");
+			context.waitFor(client -> ReplayedFabricClient.get().recorder().lastReplay() != previous, 200);
+			context.waitFor(client -> client.screen instanceof ReplayScreen, 60);
+			context.waitTicks(50);
+			context.takeScreenshot("normal-world-player-copy-blocked");
+			context.runOnClient(client -> {
+				ReplaySession session = session();
+				if (session == null || !session.isRunning()) {
+					throw new AssertionError("replay stopped although only the player copy failed");
+				}
+				Replay replay = session.replay();
+				double distance = Math.sqrt(client.getCameraEntity().distanceToSqr(replay.death().x(), replay.death().y(), replay.death().z()));
+				if (distance > 12.0 || session.effectiveCameraMode() != CameraMode.ORBIT) {
+					throw new AssertionError("fallback camera wrong: " + session.effectiveCameraMode() + " at distance " + distance);
+				}
+			});
+			breakPlayerGhosts = false;
+			context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+			context.waitTicks(2);
+			context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+			context.waitForScreen(DeathScreen.class);
+			respawn(context, "player copy blocked");
+			System.out.println("[Replayed test] player copy blocked OK: orbit camera fallback");
+		}
 	}
 
 	/** From the title screen, a saved replay opens in a temporary world with its surroundings. */
