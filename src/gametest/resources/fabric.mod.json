@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "replayed-gametest",
+	"version": "1.0.0",
+	"name": "Replayed Game Tests",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"com.fernsehheft.replayed.gametest.DeathReplayClientGameTest"
+		]
+	},
+	"depends": {
+		"replayed": "*"
+	}
+}

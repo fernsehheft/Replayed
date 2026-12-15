@@ -1,0 +1,122 @@
+# Publishes a release whenever the mod version changes.
+#
+# The version lives in gradle.properties (mod_version) and is written into fabric.mod.json at build
+# time. When a push to main contains a version for which no GitHub release exists yet, this workflow
+# builds the jar and creates the release "v<mod_version>+<minecraft_version>" with the jar attached.
+#
+# Optional Modrinth upload: set the repository variable MODRINTH_PROJECT_ID (project id or slug) and
+# the secret MODRINTH_TOKEN (a Modrinth personal access token with the "Create versions" scope).
+# Then either set the repository variable MODRINTH_PUBLISH to "true" to upload every release
+# automatically, or start this workflow manually and tick "Also upload to Modrinth".
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - gradle.properties
+      - src/main/resources/fabric.mod.json
+  workflow_dispatch:
+    inputs:
+      publish_modrinth:
+        description: Also upload to Modrinth
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          mod_version=$(grep '^mod_version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          mc_version=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "mod=$mod_version" >> "$GITHUB_OUTPUT"
+          echo "minecraft=$mc_version" >> "$GITHUB_OUTPUT"
+          echo "full=$mod_version+$mc_version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$mod_version+$mc_version" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this version was already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.version.outputs.tag }}" > /dev/null 2>&1; then
+            echo "Release ${{ steps.version.outputs.tag }} already exists, nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.exists == 'false'
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.check.outputs.exists == 'false'
+
+      - name: Build
+        if: steps.check.outputs.exists == 'false'
+        run: ./gradlew build
+
+      - name: Create GitHub release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jar="build/libs/replayed-${{ steps.version.outputs.full }}.jar"
+          test -f "$jar"
+          gh release create "${{ steps.version.outputs.tag }}" "$jar" \
+            --target "${{ github.sha }}" \
+            --title "Replayed ${{ steps.version.outputs.mod }} for Minecraft ${{ steps.version.outputs.minecraft }}" \
+            --generate-notes
+
+      - name: Upload to Modrinth
+        if: >-
+          steps.check.outputs.exists == 'false' && vars.MODRINTH_PROJECT_ID != '' &&
+          (vars.MODRINTH_PUBLISH == 'true' || inputs.publish_modrinth)
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+        run: |
+          if [ -z "$MODRINTH_TOKEN" ]; then
+            echo "::error::MODRINTH_TOKEN secret is not set"
+            exit 1
+          fi
+          jar="build/libs/replayed-${{ steps.version.outputs.full }}.jar"
+          data=$(jq -n \
+            --arg project "$MODRINTH_PROJECT_ID" \
+            --arg name "Replayed ${{ steps.version.outputs.mod }}" \
+            --arg version "${{ steps.version.outputs.full }}" \
+            --arg mc "${{ steps.version.outputs.minecraft }}" \
+            --arg changelog "See https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}" \
+            '{
+              project_id: $project,
+              name: $name,
+              version_number: $version,
+              changelog: $changelog,
+              game_versions: [$mc],
+              loaders: ["fabric"],
+              version_type: "release",
+              featured: true,
+              dependencies: [{project_id: "P7dR8mSH", dependency_type: "required"}],
+              file_parts: ["file"],
+              primary_file: "file"
+            }')
+          curl --fail-with-body -sS -X POST "https://api.modrinth.com/v2/version" \
+            -H "Authorization: $MODRINTH_TOKEN" \
+            -H "User-Agent: ${{ github.repository }} release workflow" \
+            --form-string "data=$data" \
+            -F "file=@$jar;type=application/java-archive"
