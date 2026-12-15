@@ -5,9 +5,9 @@ seconds of gameplay. Every time you die, you can watch a replay of those seconds
 mobs, other players, lava, fire, drowning, fall damage, the void, explosions, starvation,
 suffocation, `/kill`, projectiles and everything else.
 
-> Status: early development (v0.1). Recording, death detection, playback with four camera modes
-> and playback controls, intro/outro animations, death screen integration and the settings screen
-> are done.
+> Status: early development. Recording, death detection, playback with four camera modes and
+> playback controls, intro/outro animations, death screen integration, saving with a replay
+> browser and the settings screen are done.
 > See the [roadmap](#roadmap).
 
 | Rewind intro | Replay at the moment of death | Settings |
@@ -41,6 +41,12 @@ suffocation, `/kill`, projectiles and everything else.
   respawn screen offers a "Rewatch Death" button (`Button`), or neither (`Off`). Esc skips to the
   outro, a second Esc leaves at once.
 - **Never blocks respawning**: the replay always ends on the vanilla respawn screen.
+- **Saving**: a Save button (or `K`) during the replay, or automatic saving of every death.
+  Replays are stored as small gzip files in `.minecraft/replayed/`, named after date, world and
+  cause of death, with a format version in the header for future compatibility.
+- **Replay browser**: lists saved replays with their death message, world, length and date;
+  play, rename and delete them or open the folder. Saved replays are shown in the world you are
+  in, at the recorded coordinates; the browser tells you when the surroundings will not match.
 - **Settings screen** with all options, available through [Mod Menu](https://modrinth.com/mod/modmenu)
   or `/replayed config`. Stored in `config/replayed.json`.
 - **Client only**: works in singleplayer and on any server, no server-side mod needed.
@@ -56,6 +62,7 @@ All keys can be changed in Options > Controls > Key Binds under "Replayed".
 | `←` / `→`    | One second back / forward      |
 | `↓` / `↑`    | Slower / faster                |
 | `C`          | Next camera                    |
+| `K`          | Save the replay                |
 | `Esc`        | Skip to the outro, again to leave |
 
 ### Commands
@@ -65,6 +72,7 @@ All keys can be changed in Options > Controls > Key Binds under "Replayed".
 | `/replayed play`   | Watch the replay of your most recent death again    |
 | `/replayed stop`   | Stop the replay that is playing                     |
 | `/replayed config` | Open the settings                                   |
+| `/replayed browser`| Open the saved replays                              |
 | `/replayed buffer` | Debug information about the recording buffer        |
 
 ## Requirements
@@ -81,7 +89,7 @@ All keys can be changed in Options > Controls > Key Binds under "Replayed".
 3. ~~All camera modes (first person, chase, killer, orbit) and playback controls
    (pause, speed, restart, scrubbing)~~
 4. ~~Death screen integration (`AUTO` / `BUTTON` / `OFF`)~~, intro and outro animations
-5. Saving replays to disk and a replay browser
+5. ~~Saving replays to disk and a replay browser~~
 6. ~~JSON config and Mod Menu integration~~, polish
 
 Later: NeoForge and Forge ports and more Minecraft versions (1.20.x, other 1.21.x, 26.x).
@@ -106,16 +114,18 @@ com.fernsehheft.replayed
 ├── core                  loader-independent, no Minecraft or Fabric imports
 │   ├── data              frame structures (TickFrame, EntityInfo, StringPool)
 │   ├── record            ring buffer and the recording state machine
-│   ├── replay            immutable Replay, metadata, file format constants
+│   ├── replay            immutable Replay, metadata, format constants
 │   ├── death             death info and cause classification
-│   ├── playback          timeline and frame interpolation
+│   ├── playback          timeline, frame interpolation, intro/outro sequence
+│   ├── storage           replay file format (gzip) and the replay folder
 │   ├── camera            camera modes and camera math
 │   └── config            settings model
 └── platform.fabric       everything that touches Fabric or Minecraft
     ├── record            copies the client world into frames
     ├── death             death and damage tracking
     ├── playback          ghost entities, replay session, camera entity
-    ├── screen            replay overlay, transitions, settings screen
+    ├── screen            replay overlay, transitions, settings, replay browser
+    ├── storage           background saving
     ├── config            JSON config file
     ├── compat            Mod Menu integration
     ├── input             rebindable replay keys
